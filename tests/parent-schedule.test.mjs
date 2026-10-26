@@ -54,7 +54,7 @@ test("the dedicated calendar uses the signed-in parent's family and organization
     const tree = await fixture.page()
     assert.deepEqual(fixture.calls, [[session.userId, "2026-10-17"]])
     const schedule = tree.props.children.find(child => child.type === "ParentSchedule")
-    assert.deepEqual(schedule.props, { ...fixture.calendar, todayDateKey: "2026-10-17" })
+    assert.deepEqual(schedule.props, { ...fixture.calendar, todayDateKey: "2026-10-17", showSectionHeading: false })
   }
 })
 

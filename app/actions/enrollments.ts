@@ -999,7 +999,7 @@ export async function selectEnrollmentScheduleSlot({
   const athlete = firstRelation(enrollment.Athletes)
   const parent = firstRelation(athlete?.Parents)
   const ownsEnrollment =
-    athlete?.user_id === session.userId || parent?.user_id === session.userId
+    athlete?.user_id === (session.primaryUserId ?? session.userId) || parent?.user_id === (session.primaryUserId ?? session.userId)
 
   if (!ownsEnrollment) {
     return {
@@ -1163,7 +1163,7 @@ export async function requestEnrollment({
     }
   }
 
-  if (athlete.user_id !== session.userId) {
+  if (athlete.user_id !== (session.primaryUserId ?? session.userId)) {
     return {
       ok: false,
       message: "You can only request enrollments for your own athletes.",
@@ -1273,7 +1273,7 @@ export async function cancelEnrollmentRequest(
     ? athlete?.Parents[0]
     : athlete?.Parents
   const ownsEnrollment =
-    athlete?.user_id === session.userId || parent?.user_id === session.userId
+    athlete?.user_id === (session.primaryUserId ?? session.userId) || parent?.user_id === (session.primaryUserId ?? session.userId)
 
   if (!ownsEnrollment) {
     return {

@@ -134,7 +134,7 @@ function findElement(node, type) {
   return null
 }
 
-async function accountFormFixture(t, updateUser) {
+async function accountFormFixture(t, updateFamilyProfile) {
   const hooks = hookFixture()
   let refreshCount = 0
   const fields = { phone: "5551234567", address: "New address", city: "New city", state: "KY", zip_code: "40202" }
@@ -146,7 +146,7 @@ async function accountFormFixture(t, updateUser) {
     react: hooks.react,
     "react/jsx-runtime": jsxRuntime,
     "next/navigation": { useRouter: () => ({ refresh: () => { refreshCount++ } }) },
-    "@/lib/supabase/client": { default: () => ({ auth: { updateUser } }) },
+    "@/app/actions/family-profile": { updateFamilyProfile },
     "@/components/ui/field": ui(["Field", "FieldGroup"]),
     "@/components/ui/input": ui(["Input"]),
     "@/components/ui/label": ui(["Label"]),
@@ -165,16 +165,16 @@ async function accountFormFixture(t, updateUser) {
 
 test("account save submits edited contact fields and refreshes only after success", async t => {
   let payload
-  const fixture = await accountFormFixture(t, async value => { payload = value; return { error: null } })
+  const fixture = await accountFormFixture(t, async value => { payload = value; return { ok: true } })
   await fixture.submit()
-  assert.deepEqual(payload, { data: fixture.fields })
+  assert.deepEqual(payload, fixture.fields)
   assert.deepEqual(fixture.state, [false, false, null])
   assert.equal(fixture.refreshCount(), 1)
 })
 
 test("account save failures keep the dialog open and allow retry", async t => {
   let fail = true
-  const fixture = await accountFormFixture(t, async () => ({ error: fail ? new Error("Save failed") : null }))
+  const fixture = await accountFormFixture(t, async () => ({ ok: !fail, message: fail ? "Save failed" : "Saved" }))
   await fixture.submit()
   assert.deepEqual(fixture.state, [true, false, "Save failed"])
   assert.equal(fixture.refreshCount(), 0)

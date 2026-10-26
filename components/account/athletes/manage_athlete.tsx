@@ -11,7 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button";
-import createClient from "@/lib/supabase/client"
+import { saveFamilyAthlete } from "@/app/actions/athletes"
 import { useState } from "react"
 import {
   Dialog,
@@ -26,8 +26,6 @@ import {
 
 export default function ManageAthleteCard({
     icon
-    ,userId
-    ,parentId
     ,athleteId
     ,first_name
     ,last_name
@@ -40,8 +38,6 @@ export default function ManageAthleteCard({
     ,showTrigger = true
     }: 
     {icon: React.ReactNode
-    ,userId: string
-    ,parentId?: string | number
     ,athleteId?: number
     ,first_name?: string
     ,last_name?: string
@@ -53,7 +49,6 @@ export default function ManageAthleteCard({
     ,onOpenChange?: (open: boolean) => void
     ,showTrigger?: boolean}
     ) {
-    const supabase = createClient()
     const [internalOpen, setInternalOpen] = useState(false)
     const [loading, setLoading] = useState(false)
     const [shirtSize, setShirtSize] = useState<string | undefined>(shirt_size)
@@ -80,8 +75,6 @@ export default function ManageAthleteCard({
     const phone = form.get("phone")?.toString() ?? ""
     const dob = form.get("dob")?.toString() ?? ""
     const shirt_size = shirtSize ?? ""
-    const user_id = userId
-    const parent_id = parentId
     const gender = genderSelection ?? ""
 
     if (!first_name || !last_name) {
@@ -90,42 +83,16 @@ export default function ManageAthleteCard({
         return
     }
 
-    const { error } = athleteId ? await supabase
-      .from("Athletes")
-      .upsert([{
-        athlete_id: athleteId ?? undefined
-        ,first_name
-        ,last_name
-        ,phone
-        ,dob
-        ,shirt_size
-        ,user_id
-        ,parent_id
-        ,gender
-      }])
-      :
-        await supabase
-        .from("Athletes")
-        .insert([{
-          first_name
-          ,last_name
-          ,phone
-          ,dob
-          ,shirt_size
-          ,user_id 
-          ,parent_id
-          ,gender
-        }])
-
-    setLoading(false)
-    if (error) {
-      setError(error.message)
-      return
+    try {
+      const result = await saveFamilyAthlete({ athleteId, firstName: first_name, lastName: last_name, phone, dob, shirtSize: shirt_size, gender })
+      if (!result.ok) { setError(result.message); return }
+      handleOpenChange(false)
+      window.location.reload()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The athlete could not be saved.")
+    } finally {
+      setLoading(false)
     }
-
-    // close dialog and refresh current route so lists update
-    handleOpenChange(false)
-    window.location.reload()
   }
 
     return (

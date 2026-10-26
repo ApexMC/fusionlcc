@@ -116,14 +116,14 @@ export async function getParentEnrollmentPaymentContext(
 
   const parentFromRelationship = firstRelation(athlete.Parents)
   const parent =
-    parentFromRelationship ?? (await getParentForUser(session.userId))
+    parentFromRelationship ?? (await getParentForUser(session.primaryUserId ?? session.userId))
 
   if (!parent) {
     throw new Error("Parent account was not found.")
   }
 
   const athleteBelongsToUser =
-    athlete.user_id === session.userId || parent.user_id === session.userId
+    athlete.user_id === (session.primaryUserId ?? session.userId) || parent.user_id === (session.primaryUserId ?? session.userId)
 
   if (!athleteBelongsToUser) {
     throw new Error("This enrollment does not belong to your account.")

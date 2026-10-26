@@ -4,7 +4,7 @@ import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button";
-import createClient from "@/lib/supabase/client"
+import { updateFamilyProfile } from "@/app/actions/family-profile"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import {
@@ -32,7 +32,6 @@ export default function ManageAccountCard({
     ,state?: string
     ,zip_code?: string}
     ) {
-    const supabase = createClient()
     const router = useRouter()
     const [open, setOpen] = useState(false)
     const [loading, setLoading] = useState(false)
@@ -45,17 +44,15 @@ export default function ManageAccountCard({
 
         const form = new FormData(e.currentTarget)
         try {
-            const { error: updateError } = await supabase.auth.updateUser({
-                data: {
+            const result = await updateFamilyProfile({
                     phone: form.get("phone")?.toString() ?? "",
                     address: form.get("address")?.toString() ?? "",
                     city: form.get("city")?.toString() ?? "",
                     state: form.get("state")?.toString() ?? "",
                     zip_code: form.get("zip_code")?.toString() ?? "",
-                }
             });
 
-            if (updateError) throw updateError
+            if (!result.ok) throw new Error(result.message)
 
             setOpen(false)
             router.refresh()

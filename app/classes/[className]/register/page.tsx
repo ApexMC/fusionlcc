@@ -1,6 +1,6 @@
 import RegistrationForm from "@/components/classes/registration_form";
 import { notFound } from "next/navigation";
-import createClient from "@/lib/supabase/server";
+import { getAccountSession, getParentForUser } from "@/lib/account/auth";
 import { redirect } from "next/navigation";
 import { getClassRegistrationRequestData } from "@/lib/account/data";
 import { getPublicClassBySlug } from "@/lib/classes/data";
@@ -10,16 +10,16 @@ export default async function Register({
 }: {
   params: Promise<{className : string }>;
 }) {
-  const supabase = await createClient();
-  const { data: claims, error: claimsError } = await supabase.auth.getClaims();
-  if (claimsError || !claims?.claims?.sub) {
+  const session = await getAccountSession();
+  if (!session) {
       redirect("/login")
   }
 
   const { className } = await params;
-  const [classData, requestData] = await Promise.all([
+  const [classData, requestData, parent] = await Promise.all([
     getPublicClassBySlug(className),
-    getClassRegistrationRequestData(claims.claims.sub),
+    getClassRegistrationRequestData(session.primaryUserId ?? session.userId),
+    getParentForUser(session.primaryUserId ?? session.userId),
   ]);
   if (!classData) return notFound();
 
@@ -35,6 +35,8 @@ export default async function Register({
             classId: classRecord.classId,
             className: classRecord.className,
           }))}
+          athletes={requestData.athletes}
+          parent={parent}
           blockedEnrollmentAthleteIds={requestData.blockedEnrollmentAthleteIds}
         />
       </main>

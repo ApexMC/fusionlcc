@@ -16,7 +16,7 @@ type Athlete = {
   [key: string]: unknown;
 };
 
-export default function AthleteCardList({ userId, athletes }: { userId: string; athletes: Athlete[] }) {
+export default function AthleteCardList({ athletes }: { athletes: Athlete[] }) {
   return (
     <div className="grid w-full grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-4 text-zinc-700 dark:text-zinc-300">
         {athletes.map((athlete) => (
@@ -28,7 +28,6 @@ export default function AthleteCardList({ userId, athletes }: { userId: string; 
                                 {athlete.last_name}, {athlete.first_name}
                             </span>
                             <ManageAthleteCard 
-                                userId={userId} 
                                 athleteId={athlete.athlete_id} 
                                 icon={<Pencil className="w-4 h-4 text-zinc-500 dark:text-zinc-400" />}
                                 first_name={athlete.first_name}

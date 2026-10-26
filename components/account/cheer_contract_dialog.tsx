@@ -126,7 +126,7 @@ export function CheerContractDialog({
                   autoComplete="name"
                   value={signature}
                   onChange={(event) => setSignature(event.target.value)}
-                  placeholder={`Type ${enrollment.parentName}`}
+                  placeholder="Type your full name"
                   disabled={submitting}
                   className="h-10 bg-background"
                 />

@@ -47,7 +47,7 @@ export async function GET() {
   }
 
   const selectionRequiredEnrollmentCount = session.isParent
-    ? await getSelectionRequiredEnrollmentCount(session.userId)
+    ? await getSelectionRequiredEnrollmentCount(session.primaryUserId ?? session.userId)
     : 0
 
   return NextResponse.json({

@@ -32,13 +32,13 @@ export async function getCustomerBillingContext(): Promise<BillingContext> {
   const session = await getAccountSession()
   if (!session) throw new BillingError("Sign in to view billing.", 401)
   if (!session.isParent) throw new BillingError("Parent access is required.", 403)
-  const parent = await getParentForUser(session.userId)
+  const parent = await getParentForUser(session.primaryUserId ?? session.userId)
   if (!parent) throw new BillingError("Your family profile could not be found.", 404)
   const admin = createAdminClient()
   const [userAthletes, parentAthletes] = await Promise.all([
     fetchAllRows<Athlete>((from, to) => admin.from("Athletes")
       .select("athlete_id,first_name,last_name", { count: "exact" })
-      .eq("user_id", session.userId).order("athlete_id").range(from, to)),
+      .eq("user_id", session.primaryUserId ?? session.userId).order("athlete_id").range(from, to)),
     fetchAllRows<Athlete>((from, to) => admin.from("Athletes")
       .select("athlete_id,first_name,last_name", { count: "exact" })
       .eq("parent_id", parent.parent_id).order("athlete_id").range(from, to)),

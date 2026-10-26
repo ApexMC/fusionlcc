@@ -36,14 +36,10 @@ type ParentContact = {
 export function TryoutRequestForm({
   athletes,
   teams,
-  userId,
-  parentId,
   parent,
 }: {
   athletes: AthleteOption[]
   teams: TeamOption[]
-  userId: string
-  parentId?: string | number
   parent: ParentContact | null
 }) {
   const [status, setStatus] = useState<
@@ -229,8 +225,6 @@ export function TryoutRequestForm({
         </div>
       </form>
       <ManageAthleteCard
-        userId={userId}
-        parentId={parentId}
         icon="+ Add Athlete"
         open={addAthleteOpen}
         onOpenChange={setAddAthleteOpen}

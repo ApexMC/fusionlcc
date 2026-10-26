@@ -12,8 +12,8 @@ export default async function RequestTryoutPage() {
   }
 
   const [requestData, parent] = await Promise.all([
-    getCheerTryoutRequestData(session.userId),
-    getParentForUser(session.userId),
+    getCheerTryoutRequestData(session.primaryUserId ?? session.userId),
+    getParentForUser(session.primaryUserId ?? session.userId),
   ])
 
   return (
@@ -34,8 +34,6 @@ export default async function RequestTryoutPage() {
         <TryoutRequestForm
           athletes={requestData.athletes}
           teams={requestData.teams}
-          userId={session.userId}
-          parentId={parent?.parent_id}
           parent={
             parent
               ? {

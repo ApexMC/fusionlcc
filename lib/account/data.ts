@@ -2440,6 +2440,11 @@ export async function getClassRegistrationRequestData(userId: string) {
   const athletes = await fetchParentAthletes(userId)
 
   return {
+    athletes: athletes.map(athlete => ({
+      athlete_id: String(athlete.athlete_id),
+      first_name: athlete.first_name ?? "",
+      last_name: athlete.last_name ?? "",
+    })),
     blockedEnrollmentAthleteIds: await fetchBlockedClassEnrollmentAthleteIds(
       athletes.map((athlete) => String(athlete.athlete_id))
     ),

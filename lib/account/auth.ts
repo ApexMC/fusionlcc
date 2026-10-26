@@ -8,6 +8,8 @@ export type MembershipRole = "owner" | "admin" | "coach" | "parent" | string
 
 export type AccountSession = {
   userId: string
+  /** The family owner; userId always remains the person who signed in. */
+  primaryUserId?: string
   roles: MembershipRole[]
   isAdmin: boolean
   isOwner: boolean
@@ -25,24 +27,53 @@ export async function getAccountSession(): Promise<AccountSession | null> {
 
   const userId = claims.claims.sub
   const admin = createAdminClient()
-  const { data: memberRecords } = await admin
+  const { data: memberRecords, error: membershipError } = await admin
     .from("organization_members")
     .select("role")
     .eq("user_id", userId)
     .in("role", ["owner", "admin", "coach", "parent"])
 
+  if (membershipError) throw new Error(membershipError.message)
+
   const roles = (memberRecords ?? [])
     .map((record) => record.role)
     .filter((role): role is string => typeof role === "string")
 
+  // Resolve only one direct family link. Never inherit staff roles or follow
+  // chains of delegated accounts, and never trust editable user metadata.
+  let primaryUserId = userId
+  if (roles.includes("parent")) {
+    const { data: link, error: linkError } = await admin
+      .from("AuthorizedAccounts")
+      .select("primary_user_id")
+      .eq("authorized_user_id", userId)
+      .maybeSingle()
+
+    if (linkError) throw new Error(linkError.message)
+    if (link) {
+      if (!link.primary_user_id || link.primary_user_id === userId) {
+        throw new Error("This authorized account has an invalid family link.")
+      }
+      primaryUserId = link.primary_user_id
+    }
+  }
+
   return {
     userId,
+    primaryUserId,
     roles,
     isAdmin: roles.includes("admin"),
     isOwner: roles.includes("owner"),
     isCoach: roles.includes("coach"),
     isParent: roles.includes("parent"),
   }
+}
+
+export function requirePrimaryParentSession(session: AccountSession | null) {
+  if (!session?.isParent || (session.primaryUserId && session.primaryUserId !== session.userId)) {
+    throw new Error("Only the primary parent can manage authorized accounts.")
+  }
+  return session
 }
 
 export function requireAdminSession(session: AccountSession | null) {

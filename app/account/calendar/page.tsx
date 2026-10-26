@@ -12,7 +12,7 @@ import { getDateKeyInTimeZone } from "@/lib/date_keys"
 export default async function ParentCalendarPage() {
   const session = await requireParentAccountSession()
   const todayDateKey = getDateKeyInTimeZone()
-  const { calendar } = await getParentDashboardData(session.userId, todayDateKey)
+  const { calendar } = await getParentDashboardData(session.primaryUserId ?? session.userId, todayDateKey)
 
   return (
     <AccountDashboardFrame>
@@ -21,7 +21,7 @@ export default async function ParentCalendarPage() {
         description="View class sessions and cheer practices for your athletes."
         icon={CalendarDays}
       />
-      <ParentSchedule {...calendar} todayDateKey={todayDateKey} />
+      <ParentSchedule {...calendar} todayDateKey={todayDateKey} showSectionHeading={false} />
     </AccountDashboardFrame>
   )
 }

@@ -541,7 +541,7 @@ export async function requestCheerTryout({
     athleteId,
     teamId,
     status: "pending",
-    expectedUserId: session.userId,
+    expectedUserId: session.primaryUserId ?? session.userId,
   })
 }
 
@@ -578,7 +578,7 @@ export async function signCheerContract({
     }
   }
 
-  const parent = await getParentForUser(session.userId)
+  const parent = await getParentForUser(session.primaryUserId ?? session.userId)
 
   if (!parent) {
     return {
@@ -587,9 +587,12 @@ export async function signCheerContract({
     }
   }
 
+  const signer = session.primaryUserId && session.primaryUserId !== session.userId
+    ? await getParentForUser(session.userId)
+    : parent
   const expectedSignature = getDisplayName(
-    parent.first_name,
-    parent.last_name,
+    signer?.first_name,
+    signer?.last_name,
     ""
   )
 
@@ -645,7 +648,7 @@ export async function signCheerContract({
 
     athleteBelongsToParent = Boolean(
       athlete &&
-        (athlete.user_id === session.userId ||
+        (athlete.user_id === (session.primaryUserId ?? session.userId) ||
           String(athlete.parent_id ?? "") === parentId)
     )
   }

@@ -156,7 +156,7 @@ export async function getParentCheerEnrollmentPaymentContext(
         )
         .eq("team_id", enrollment.team_id)
         .maybeSingle(),
-      getParentForUser(session.userId),
+      getParentForUser(session.primaryUserId ?? session.userId),
     ])
 
   if (athleteError || !athleteData) {
@@ -179,7 +179,7 @@ export async function getParentCheerEnrollmentPaymentContext(
     : null
   const athleteParentId = athlete.parent_id ? String(athlete.parent_id) : null
   const athleteBelongsToUser =
-    athlete.user_id === session.userId || athleteParentId === parentId
+    athlete.user_id === (session.primaryUserId ?? session.userId) || athleteParentId === parentId
 
   if (
     !athleteBelongsToUser ||

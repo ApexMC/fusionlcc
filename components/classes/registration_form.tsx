@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import limitlessLogo from "@/public/images/logos/limitless_logo.png";
-import createClient from "@/lib/supabase/client";
 import { requestEnrollment } from "@/app/actions/enrollments";
 import ManageAthleteCard from "@/components/account/athletes/manage_athlete";
 import { SmartSelect } from "@/components/ui/smart-select";
@@ -39,18 +38,19 @@ export default function RegistrationForm({
   classId,
   classes,
   blockedEnrollmentAthleteIds,
+  athletes,
+  parent,
 }: {
+  athletes: Array<{ athlete_id: string; first_name: string; last_name: string }>;
+  parent: Parent | null;
   classId?: string;
   classes: ClassOption[];
   blockedEnrollmentAthleteIds: string[];
 }) {
   const [status, setStatus] = useState<"idle" | "sending" | "success" | "error">("idle");
   const [message, setMessage] = useState("");
-  const [athletes, setAthletes] = useState<Array<{ athlete_id: string; first_name: string; last_name: string }>>([]);
-  const [selectedAthleteId, setSelectedAthleteId] = useState("");
-  const [userId, setUserId] = useState("");
+  const [selectedAthleteId, setSelectedAthleteId] = useState(athletes[0]?.athlete_id ?? "");
   const [addAthleteOpen, setAddAthleteOpen] = useState(false);
-  const [parent, setParent] = useState<Parent | null>(null);
   const [scheduleOptions, setScheduleOptions] = useState<ScheduleOption[]>([]);
   const [selectedClassId, setSelectedClassId] = useState<string>(
     classId ?? classes[0]?.classId ?? ""
@@ -69,39 +69,6 @@ export default function RegistrationForm({
 
   useEffect(() => {
     async function fetchData() {
-      const supabase = createClient();
-      const { data: claims } = await supabase.auth.getClaims();
-      const uid = claims?.claims.sub;
-
-      if (uid) {
-        setUserId(uid);
-        const { data: athletesData } = await supabase
-          .from("Athletes")
-          .select("athlete_id, first_name, last_name")
-          .eq("user_id", uid);
-        
-        const { data: parentData } = await supabase
-          .from("Parents")
-          .select("parent_id, first_name, last_name, phone, email, address, city, state, zip_code")
-          .eq("user_id", uid)
-          .single();
-
-        const nextAthletes = (athletesData || []).map((athlete) => ({
-          ...athlete,
-          athlete_id: String(athlete.athlete_id),
-        }));
-
-        setAthletes(nextAthletes);
-        setSelectedAthleteId((currentAthleteId) =>
-          nextAthletes.some(
-            (athlete) => athlete.athlete_id === currentAthleteId
-          )
-            ? currentAthleteId
-            : nextAthletes[0]?.athlete_id ?? ""
-        );
-        setParent(parentData);
-      }
-
       const scheduleResponse = await fetch("/api/class-schedules");
       const options = (await scheduleResponse.json().catch(() => [])) as
         | ScheduleOption[]
@@ -329,16 +296,12 @@ export default function RegistrationForm({
             ) : null}
         </div>
     </form>
-    {userId ? (
       <ManageAthleteCard
-        userId={userId}
-        parentId={parent?.parent_id}
         icon="+ Add Athlete"
         open={addAthleteOpen}
         onOpenChange={setAddAthleteOpen}
         showTrigger={false}
       />
-    ) : null}
     </>
   );
 }

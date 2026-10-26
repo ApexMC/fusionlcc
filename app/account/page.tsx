@@ -3,6 +3,8 @@ import Link from "next/link";
 import { SectionLink } from "@/components/navigation/section-link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatPhoneNumber } from "@/functions/shared_functions";
+import { AuthorizedAccounts } from "@/components/account/authorized_accounts";
+import { getAuthorizedAccounts } from "@/lib/account/authorized-accounts";
 import ManageAccountCard from "@/components/account/manage_account";
 import AthleteCardList from "@/components/account/athletes/athlete_card";
 import { getAccountSession, getParentForUser } from "@/lib/account/auth";
@@ -493,11 +495,14 @@ export default async function AccountPage() {
     /*Parent Account Page*/
     if (session.isParent && !session.isOwner && !session.isAdmin && !session.isCoach) {
         const supabase = createAdminClient();
-        const parent = await getParentForUser(session.userId);
+        const primaryUserId = session.primaryUserId ?? session.userId;
+        const isAuthorizedAccount = primaryUserId !== session.userId;
+        const parent = await getParentForUser(primaryUserId);
+        const authorizedAccounts = await getAuthorizedAccounts();
         const { data: athletes, error: athletesError } = await supabase
         .from("Athletes")
         .select("athlete_id, first_name, last_name, dob, phone, shirt_size, gender")
-        .eq("user_id", session.userId);
+        .eq("user_id", primaryUserId);
 
         if (athletesError) {
             throw new Error(athletesError.message);
@@ -508,7 +513,7 @@ export default async function AccountPage() {
             athlete_id: Number(athlete.athlete_id),
         }));
         const todayDateKey = getDateKeyInTimeZone();
-        const parentEnrollmentData = await getParentDashboardData(session.userId, todayDateKey);
+        const parentEnrollmentData = await getParentDashboardData(primaryUserId, todayDateKey);
         const parentEnrollments = getParentEnrollments(parentEnrollmentData.athletes);
         const parentAddress = formatParentAddress(parent);
             
@@ -551,18 +556,16 @@ export default async function AccountPage() {
                 />
                 <section
                     id="family-profile"
-                    className="grid scroll-mt-24 w-full grid-cols-1 gap-4 lg:grid-cols-1"
+                    className="grid scroll-mt-24 mb-8 w-full grid-cols-1 gap-4 lg:grid-cols-1"
                     aria-label="Family profile"
                 >
                     <Card className="rounded-lg w-full bg-white dark:bg-black">
                         <CardHeader className="flex flex-row items-start justify-between gap-4">
                             <div>
-                                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-                                    Family profile
+                                <CardTitle className="text-xl font-semibold">Family profile</CardTitle>
+                                <p className="mt-1 text-sm text-muted-foreground">
+                                    Your primary account and authorized family members.
                                 </p>
-                                <CardTitle className="mt-1 text-xl font-semibold">
-                                    {formatParentName(parent)}
-                                </CardTitle>
                             </div>
                             {parent ? (
                                 <ManageAccountCard
@@ -574,42 +577,56 @@ export default async function AccountPage() {
                                 />
                             ) : null}
                         </CardHeader>
-                        <CardContent className="grid gap-3 sm:grid-cols-2">
-                            <div className="flex items-center gap-2 rounded-lg border bg-background p-3">
-                                <Phone className="size-4 shrink-0 text-muted-foreground" />
-                                <div className="min-w-0">
-                                    <div className="text-xs text-muted-foreground">
-                                        Phone
+                        <CardContent className="space-y-6">
+                            <div className="space-y-3">
+                                <div>
+                                    <h3 className="text-sm font-semibold text-muted-foreground">Primary account owner</h3>
+                                    <p className="mt-1 text-lg font-semibold">{formatParentName(parent)}</p>
+                                </div>
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <div className="flex items-center gap-2 rounded-lg border bg-background p-3">
+                                        <Phone className="size-4 shrink-0 text-muted-foreground" />
+                                        <div className="min-w-0">
+                                            <div className="text-xs text-muted-foreground">
+                                                Phone
+                                            </div>
+                                            <div className="truncate text-sm font-medium">
+                                                {parent?.phone
+                                                    ? formatPhoneNumber(String(parent.phone))
+                                                    : "Not provided"}
+                                            </div>
+                                        </div>
                                     </div>
-                                    <div className="truncate text-sm font-medium">
-                                        {parent?.phone
-                                            ? formatPhoneNumber(String(parent.phone))
-                                            : "Not provided"}
+                                    <div className="flex items-center gap-2 rounded-lg border bg-background p-3">
+                                        <Mail className="size-4 shrink-0 text-muted-foreground" />
+                                        <div className="min-w-0">
+                                            <div className="text-xs text-muted-foreground">
+                                                Email
+                                            </div>
+                                            <div className="truncate text-sm font-medium">
+                                                {parent?.email ?? "Not provided"}
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center gap-2 rounded-lg border bg-background p-3 sm:col-span-2">
+                                        <MapPin className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                                        <div className="min-w-0">
+                                            <div className="text-xs text-muted-foreground">
+                                                Address
+                                            </div>
+                                            <div className="text-sm font-medium">
+                                                {parentAddress || "Not provided"}
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
-                            <div className="flex items-center gap-2 rounded-lg border bg-background p-3">
-                                <Mail className="size-4 shrink-0 text-muted-foreground" />
-                                <div className="min-w-0">
-                                    <div className="text-xs text-muted-foreground">
-                                        Email
-                                    </div>
-                                    <div className="truncate text-sm font-medium">
-                                        {parent?.email ?? "Not provided"}
-                                    </div>
-                                </div>
-                            </div>
-                            <div className="flex items-center gap-2 rounded-lg border bg-background p-3 sm:col-span-2">
-                                <MapPin className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                                <div className="min-w-0">
-                                    <div className="text-xs text-muted-foreground">
-                                        Address
-                                    </div>
-                                    <div className="text-sm font-medium">
-                                        {parentAddress || "Not provided"}
-                                    </div>
-                                </div>
-                            </div>
+                            {isAuthorizedAccount ? (
+                                <p className="rounded-lg border bg-muted/50 p-4 text-sm text-muted-foreground">
+                                    You are signed in with authorized access to this family account.
+                                </p>
+                            ) : null}
+                            <AuthorizedAccounts accounts={authorizedAccounts} canManage={!isAuthorizedAccount} />
                         </CardContent>
                     </Card>
                 </section>
@@ -631,8 +648,6 @@ export default async function AccountPage() {
                                 </div>
                             </div>
                             <ManageAthleteCard
-                                userId={session.userId}
-                                parentId={parent?.parent_id}
                                 icon={
                                     <>
                                         <Plus className="size-4" />
@@ -643,7 +658,6 @@ export default async function AccountPage() {
                         </div>
                         {athleteCards.length ? (
                             <AthleteCardList
-                                userId={session.userId}
                                 athletes={athleteCards}
                             />
                         ) : (

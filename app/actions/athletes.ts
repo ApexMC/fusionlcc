@@ -2,12 +2,46 @@
 
 import { revalidatePath } from "next/cache"
 
-import { getAccountSession, requireAdminSession } from "@/lib/account/auth"
+import { getAccountSession, getParentForUser, requireAdminSession } from "@/lib/account/auth"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 type ActionResult = {
   ok: boolean
   message: string
+}
+
+export async function saveFamilyAthlete(payload: {
+  athleteId?: number
+  firstName: string
+  lastName: string
+  phone: string
+  dob: string
+  shirtSize: string
+  gender: string
+}): Promise<ActionResult> {
+  const session = await getAccountSession()
+  if (!session?.isParent) return { ok: false, message: "Parent access is required." }
+  const primaryUserId = session.primaryUserId ?? session.userId
+  const parent = await getParentForUser(primaryUserId)
+  if (!parent) return { ok: false, message: "Your family profile could not be found." }
+  if (!payload.firstName.trim() || !payload.lastName.trim()) return { ok: false, message: "First and last name are required." }
+  const admin = createAdminClient()
+  const fields = {
+    first_name: payload.firstName.trim(), last_name: payload.lastName.trim(),
+    phone: payload.phone.trim(), dob: payload.dob || null,
+    shirt_size: payload.shirtSize, gender: payload.gender,
+  }
+  // Updates cannot reassign ownership. Inserts always belong to the family
+  // resolved on the server, regardless of any IDs submitted by the browser.
+  const query = payload.athleteId === undefined
+    ? admin.from("Athletes").insert({ ...fields, user_id: primaryUserId, parent_id: parent.parent_id })
+    : admin.from("Athletes").update(fields).eq("athlete_id", payload.athleteId).eq("user_id", primaryUserId)
+  const { data, error } = await query.select("athlete_id").single()
+  if (error || !data) return { ok: false, message: "The athlete could not be saved to your family account." }
+  revalidatePath("/account", "layout")
+  revalidatePath("/classes/[className]/register", "page")
+  revalidatePath("/competitive-cheer/request-tryout")
+  return { ok: true, message: "Athlete saved." }
 }
 
 export async function deleteAthlete(athleteId: string): Promise<ActionResult> {
