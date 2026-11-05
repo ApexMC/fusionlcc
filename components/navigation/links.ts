@@ -16,6 +16,7 @@ export const navigationItems = [
   },
 ] satisfies NavigationItem[]
 
-export const footerNavigationItems = navigationItems.filter(
-  (item) => item.showInFooter
-)
+export const footerNavigationItems = [
+  ...navigationItems.filter((item) => item.showInFooter),
+  { href: "/privacy-policy", label: "Privacy Policy", showInFooter: true },
+] satisfies NavigationItem[]
