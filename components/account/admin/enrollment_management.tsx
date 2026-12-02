@@ -18,6 +18,11 @@ import {
   updateEnrollmentAdminStatus,
 } from "@/app/actions/enrollments"
 import { EnrollmentStatusBadge } from "@/components/account/enrollment_status_badge"
+import {
+  EnrollmentStatusConfirmDialog,
+  requiresStatusChangeConfirmation,
+  type EnrollmentStatusChangeRequest,
+} from "@/components/account/admin/enrollment_status_confirm_dialog"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -616,6 +621,8 @@ export function EnrollmentManagement({
   const [localStatuses, setLocalStatuses] = React.useState<
     Record<string, string>
   >({})
+  const [statusChangeRequest, setStatusChangeRequest] =
+    React.useState<EnrollmentStatusChangeRequest | null>(null)
   const router = useRouter()
   const { toast } = useToast()
 
@@ -646,6 +653,36 @@ export function EnrollmentManagement({
     [visibleEnrollments]
   )
 
+  function requestStatusChange(
+    enrollment: EnrollmentDisplayRecord,
+    nextStatus: string
+  ) {
+    if (nextStatus === enrollment.status) {
+      return
+    }
+
+    if (!requiresStatusChangeConfirmation(nextStatus)) {
+      void updateStatus(enrollment.enrollmentId, nextStatus)
+      return
+    }
+
+    setStatusChangeRequest({
+      enrollmentId: enrollment.enrollmentId,
+      athleteName: enrollment.athleteName,
+      programName: enrollment.className,
+      nextStatus,
+      notifiesParent:
+        enrollment.status.toLowerCase() === "pending" && nextStatus === "denied",
+      hasSubscription: Boolean(enrollment.stripeSubscriptionId),
+    })
+  }
+
+  async function confirmStatusChange(request: EnrollmentStatusChangeRequest) {
+    if (await updateStatus(request.enrollmentId, request.nextStatus)) {
+      setStatusChangeRequest(null)
+    }
+  }
+
   async function updateStatus(enrollmentId: string, nextStatus: string) {
     setBusyId(enrollmentId)
 
@@ -661,7 +698,7 @@ export function EnrollmentManagement({
           description: result.message,
           variant: "error",
         })
-        return
+        return false
       }
 
       toast({
@@ -676,6 +713,7 @@ export function EnrollmentManagement({
         [enrollmentId]: result.status ?? nextStatus,
       }))
       router.refresh()
+      return true
     } catch (error) {
       toast({
         title: "Status update failed",
@@ -683,12 +721,20 @@ export function EnrollmentManagement({
           error instanceof Error ? error.message : "Please try again.",
         variant: "error",
       })
+      return false
     } finally {
       setBusyId(null)
     }
   }
 
   return (
+    <>
+    <EnrollmentStatusConfirmDialog
+      request={statusChangeRequest}
+      busy={Boolean(statusChangeRequest && busyId === statusChangeRequest.enrollmentId)}
+      onCancel={() => setStatusChangeRequest(null)}
+      onConfirm={(request) => void confirmStatusChange(request)}
+    />
     <Card className="w-full bg-white dark:bg-black">
       <CardHeader>
         <div className="flex items-center justify-between gap-3">
@@ -847,10 +893,7 @@ export function EnrollmentManagement({
                               variant="destructive"
                               disabled={Boolean(busyId)}
                               onClick={() =>
-                                updateStatus(
-                                  enrollment.enrollmentId,
-                                  "denied"
-                                )
+                                requestStatusChange(enrollment, "denied")
                               }
                             >
                               <X />
@@ -948,7 +991,7 @@ export function EnrollmentManagement({
                               variant="destructive"
                               disabled={Boolean(busyId)}
                               onClick={() =>
-                                updateStatus(enrollment.enrollmentId, "denied")
+                                requestStatusChange(enrollment, "denied")
                               }
                             >
                               <X />
@@ -1077,10 +1120,7 @@ export function EnrollmentManagement({
                               value={enrollment.status}
                               disabled={busyId === enrollment.enrollmentId}
                               onValueChange={(value) =>
-                                updateStatus(
-                                  enrollment.enrollmentId,
-                                  value
-                                )
+                                requestStatusChange(enrollment, value)
                               }
                               options={statuses
                                 .filter((option) => option !== "all")
@@ -1192,10 +1232,7 @@ export function EnrollmentManagement({
                             value={enrollment.status}
                             disabled={busyId === enrollment.enrollmentId}
                             onValueChange={(value) =>
-                              updateStatus(
-                                enrollment.enrollmentId,
-                                value
-                              )
+                              requestStatusChange(enrollment, value)
                             }
                             options={statuses
                               .filter((option) => option !== "all")
@@ -1227,5 +1264,6 @@ export function EnrollmentManagement({
         </div>
       </CardContent>
     </Card>
+    </>
   )
 }

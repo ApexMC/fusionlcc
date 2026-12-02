@@ -1,4 +1,4 @@
-export type EnrollmentStatus =
+type EnrollmentStatus =
   | "pending"
   | "approved"
   | "active"
@@ -6,7 +6,7 @@ export type EnrollmentStatus =
   | "canceled"
   | string
 
-export type PaymentStatus =
+type PaymentStatus =
   | "paid"
   | "unpaid"
   | "payment_failed"
@@ -37,7 +37,7 @@ export type CheerTeamRecord = {
   created_at?: string | null
 }
 
-export type ClassScheduleRecord = {
+type ClassScheduleRecord = {
   schedule_id: string | number
   class_id?: string | number | null
   season_id?: string | number | null
@@ -170,7 +170,7 @@ export type CheerEnrollmentDisplayRecord = {
   currentPeriodEnd: string | null
 }
 
-export type EnrollmentMetric = {
+type EnrollmentMetric = {
   label: string
   value: string
   detail?: string

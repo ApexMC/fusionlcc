@@ -3,9 +3,9 @@
 import { revalidatePath } from "next/cache"
 import type Stripe from "stripe"
 
-import { getAccountSession, requireAdminSession } from "@/lib/account/auth"
+import { getAccountSession, getParentForUser, requireAdminSession } from "@/lib/account/auth"
 import { CLASS_PAYMENT_WAIVER_CHEER_STATUSES } from "@/lib/account/parent-enrollments"
-import { sendContactEmail } from "@/lib/contact/email"
+import { formatFamilyContactLines, sendContactEmail } from "@/lib/contact/email"
 import { BLOCKED_ENROLLMENT_MESSAGE } from "@/lib/enrollments"
 import { formatLocalTime } from "@/lib/local_time"
 import { createAdminClient } from "@/lib/supabase/admin"
@@ -580,7 +580,7 @@ async function updateEnrollmentStatus(
     .from("Enrollments")
     .update({
       status: nextStatus,
-      ...(hasCheerEnrollment ? { payment_status: "not required" } : {}),
+      ...(hasCheerEnrollment ? { payment_status: "payment_not_required" } : {}),
     })
     .eq("enrollment_id", normalizedEnrollmentId)
 
@@ -622,6 +622,39 @@ async function updateEnrollmentStatus(
     message: emailMessage ? `${baseMessage} ${emailMessage}` : baseMessage,
     warning,
     status: nextStatus,
+  }
+}
+
+// Tell staff about a new request. A failed email must not undo or hide a
+// saved enrollment, so errors are only logged.
+async function sendEnrollmentRequestNotification(
+  enrollmentId: string,
+  familyUserId: string
+) {
+  try {
+    const [contextResult, parent] = await Promise.all([
+      getEnrollmentDecisionContext(enrollmentId),
+      getParentForUser(familyUserId),
+    ])
+
+    if (!contextResult.ok) {
+      throw new Error(contextResult.message)
+    }
+
+    const { context } = contextResult
+    await sendContactEmail({
+      email: parent?.email,
+      subject: `LCC New Athlete Registration: ${context.athleteName}`,
+      message: [
+        `Athlete Name: ${context.athleteName}`,
+        `Requested Class: ${context.className}`,
+        `Selected Time: ${context.scheduleLabel ?? "Not selected"}`,
+        "",
+        ...formatFamilyContactLines(parent),
+      ].join("\n"),
+    })
+  } catch (error) {
+    console.error("Enrollment request notification failed", error)
   }
 }
 
@@ -1229,6 +1262,10 @@ export async function requestEnrollment({
     }
   }
 
+  await sendEnrollmentRequestNotification(
+    String(data.enrollment_id),
+    session.primaryUserId ?? session.userId
+  )
   revalidatePath("/account")
 
   return {
@@ -1289,15 +1326,28 @@ export async function cancelEnrollmentRequest(
     }
   }
 
-  const { error: updateError } = await supabase
+  // Re-check the status in the delete itself so a request an admin approves
+  // or denies after the read above is never removed.
+  const { data: deletedRows, error: updateError } = await supabase
     .from("Enrollments")
     .delete()
     .eq("enrollment_id", enrollmentId)
+    .eq("status", "pending")
+    .select("enrollment_id")
 
   if (updateError) {
     return {
       ok: false,
       message: updateError.message,
+    }
+  }
+
+  if (!deletedRows?.length) {
+    revalidatePath("/account")
+
+    return {
+      ok: false,
+      message: "This request has already been reviewed. Refresh to see its current status.",
     }
   }
 

@@ -11,6 +11,7 @@ import { BillingPaymentForm } from "@/components/account/billing_payment_form"
 import { ParentCreditHistory } from "@/components/account/parent_credit_history"
 import { formatBillingMoney, isEndedSubscription } from "@/lib/account/customer-billing-types"
 import type { BillingCreditPage, BillingInvoice, BillingInvoiceDetail, BillingInvoicePage, BillingSubscription, CustomerBillingData } from "@/lib/account/customer-billing-types"
+import { organizationTimeZone } from "@/lib/date_keys"
 
 async function billingRequest<T>(query = "", body?: Record<string, string>): Promise<T> {
   const response = await fetch(`/api/account/billing${query}`, {
@@ -23,7 +24,7 @@ async function billingRequest<T>(query = "", body?: Record<string, string>): Pro
 }
 
 function date(value: number | null) {
-  return value ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(new Date(value * 1000)) : "Not available"
+  return value ? new Intl.DateTimeFormat("en-US", { timeZone: organizationTimeZone, month: "short", day: "numeric", year: "numeric" }).format(new Date(value * 1000)) : "Not available"
 }
 
 function BillingStatus({ status }: { status: string }) {

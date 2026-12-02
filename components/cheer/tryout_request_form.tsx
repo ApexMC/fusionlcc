@@ -22,25 +22,12 @@ type TeamOption = {
   teamName: string
 }
 
-type ParentContact = {
-  firstName: string | null
-  lastName: string | null
-  phone: string | null
-  email: string | null
-  address: string | null
-  city: string | null
-  state: string | null
-  zipCode: string | null
-}
-
 export function TryoutRequestForm({
   athletes,
   teams,
-  parent,
 }: {
   athletes: AthleteOption[]
   teams: TeamOption[]
-  parent: ParentContact | null
 }) {
   const [status, setStatus] = useState<
     "idle" | "sending" | "success" | "error"
@@ -90,33 +77,6 @@ export function TryoutRequestForm({
 
       if (!result.ok) {
         throw new Error(result.message)
-      }
-
-      const emailPayload = {
-        email: parent?.email || "",
-        subject: `LCC Competitive Cheer Tryout Request: ${submittedAthlete.athleteName}`,
-        message: [
-          `Parent Name: ${[parent?.firstName, parent?.lastName]
-            .filter(Boolean)
-            .join(" ")}`,
-          `Athlete Name: ${submittedAthlete.athleteName}`,
-          `Requested Team: ${selectedTeam.teamName}`,
-          "",
-          `Address: ${parent?.address ?? ""}, ${parent?.city ?? ""}, ${parent?.state ?? ""} ${parent?.zipCode ?? ""}`,
-          `Phone Number: ${parent?.phone ?? ""}`,
-          `Email: ${parent?.email ?? ""}`,
-        ].join("\n"),
-      }
-
-      const response = await fetch("/api/contact", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(emailPayload),
-      })
-      const responseData = await response.json().catch(() => ({}))
-
-      if (!response.ok) {
-        throw new Error(responseData?.error || "Failed to send email.")
       }
 
       setStatus("success")

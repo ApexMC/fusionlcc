@@ -2,7 +2,7 @@ import "server-only"
 
 import { createAdminClient } from "@/lib/supabase/admin"
 
-export type PublicCheerTeam = {
+type PublicCheerTeam = {
   teamId: string
   name: string
   level: string | null

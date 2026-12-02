@@ -1,6 +1,6 @@
 export const organizationTimeZone = "America/Indiana/Tell_City"
 
-export type DateKeyParts = {
+type DateKeyParts = {
   year: number
   month: number
   day: number
@@ -61,6 +61,58 @@ export function getDateKey(value: string | null | undefined) {
   const date = new Date(value)
 
   return Number.isNaN(date.getTime()) ? "" : getDateKeyInTimeZone(date)
+}
+
+function getTimeZoneOffsetMs(date: Date, timeZone: string) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    })
+      .formatToParts(date)
+      .map((part) => [part.type, part.value])
+  )
+  const wallClockAsUtc = Date.UTC(
+    Number(parts.year),
+    Number(parts.month) - 1,
+    Number(parts.day),
+    Number(parts.hour),
+    Number(parts.minute),
+    Number(parts.second)
+  )
+
+  return wallClockAsUtc - Math.floor(date.getTime() / 1000) * 1000
+}
+
+/**
+ * The instant a calendar day begins in the given time zone. Unlike
+ * `new Date(year, month, day)`, this does not depend on the server's or
+ * browser's own time zone, and it accounts for daylight saving changes.
+ */
+export function getDateKeyStartInTimeZone(
+  dateKey: string,
+  timeZone = organizationTimeZone
+) {
+  const parts = parseDateKeyParts(dateKey)
+
+  if (!parts) {
+    return null
+  }
+
+  const wallClockMidnight = Date.UTC(parts.year, parts.month - 1, parts.day)
+  const firstGuess =
+    wallClockMidnight - getTimeZoneOffsetMs(new Date(wallClockMidnight), timeZone)
+
+  // Re-read the offset at the guessed instant in case it falls across a DST change.
+  return new Date(
+    wallClockMidnight - getTimeZoneOffsetMs(new Date(firstGuess), timeZone)
+  )
 }
 
 export function dateKeyToLocalDate(dateKey: string) {

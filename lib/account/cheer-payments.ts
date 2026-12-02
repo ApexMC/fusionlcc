@@ -26,7 +26,7 @@ type CheerEnrollmentBillingRow = CheerEnrollmentRecord & {
   payment_status?: string | null
 }
 
-export type ParentCheerEnrollmentPaymentContext = {
+type ParentCheerEnrollmentPaymentContext = {
   userId: string
   enrollment: CheerEnrollmentRecord
   athlete: AthleteRecord
@@ -365,7 +365,7 @@ async function persistCheerSubscriptions({
   }
 }
 
-export async function finalizeCheerCheckout({
+async function finalizeCheerCheckout({
   enrollmentId,
   customerId,
   tuitionSubscription,

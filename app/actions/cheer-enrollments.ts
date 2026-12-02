@@ -9,7 +9,7 @@ import {
   requireAdminSession,
 } from "@/lib/account/auth"
 import { getCombinedSubscriptionStatus } from "@/lib/account/cheer-payments"
-import { sendContactEmail } from "@/lib/contact/email"
+import { formatFamilyContactLines, sendContactEmail } from "@/lib/contact/email"
 import { BLOCKED_ENROLLMENT_MESSAGE } from "@/lib/enrollments"
 import { getStripe, getSubscriptionPeriod } from "@/lib/stripe/server"
 import { createAdminClient } from "@/lib/supabase/admin"
@@ -537,12 +537,70 @@ export async function requestCheerTryout({
     }
   }
 
-  return createCheerEnrollment({
+  const familyUserId = session.primaryUserId ?? session.userId
+  const result = await createCheerEnrollment({
     athleteId,
     teamId,
     status: "pending",
-    expectedUserId: session.primaryUserId ?? session.userId,
+    expectedUserId: familyUserId,
   })
+
+  if (result.ok) {
+    await sendCheerTryoutNotification({
+      athleteId: athleteId.trim(),
+      teamId: teamId.trim(),
+      familyUserId,
+    })
+  }
+
+  return result
+}
+
+// Tell staff about a new tryout request. A failed email must not undo or
+// hide a saved request, so errors are only logged.
+async function sendCheerTryoutNotification({
+  athleteId,
+  teamId,
+  familyUserId,
+}: {
+  athleteId: string
+  teamId: string
+  familyUserId: string
+}) {
+  try {
+    const supabase = createAdminClient()
+    const [{ data: athlete }, { data: team }, parent] = await Promise.all([
+      supabase
+        .from("Athletes")
+        .select("first_name,last_name")
+        .eq("athlete_id", athleteId)
+        .maybeSingle(),
+      supabase
+        .from("CheerTeams")
+        .select("team_name")
+        .eq("team_id", teamId)
+        .maybeSingle(),
+      getParentForUser(familyUserId),
+    ])
+    const athleteName = getDisplayName(
+      athlete?.first_name,
+      athlete?.last_name,
+      "Unknown athlete"
+    )
+
+    await sendContactEmail({
+      email: parent?.email,
+      subject: `LCC Competitive Cheer Tryout Request: ${athleteName}`,
+      message: [
+        `Athlete Name: ${athleteName}`,
+        `Requested Team: ${team?.team_name ?? `Cheer team #${teamId}`}`,
+        "",
+        ...formatFamilyContactLines(parent),
+      ].join("\n"),
+    })
+  } catch (error) {
+    console.error("Cheer tryout notification failed", error)
+  }
 }
 
 export async function signCheerContract({

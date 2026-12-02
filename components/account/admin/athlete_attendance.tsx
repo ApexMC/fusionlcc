@@ -13,8 +13,9 @@ import { Input } from "@/components/ui/input"
 import { SmartSelect } from "@/components/ui/smart-select"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { DashboardStatGrid } from "@/components/account/dashboard_navigation"
+import { organizationTimeZone } from "@/lib/date_keys"
 
-export function AttendanceStandingBadge({ standing }: { standing: AttendanceStanding }) {
+function AttendanceStandingBadge({ standing }: { standing: AttendanceStanding }) {
   return <Badge variant={standing === "over-limit" ? "destructive" : standing === "at-limit" || standing === "approaching" ? "warning" : standing === "within" ? "success" : "outline"}>{standingLabels[standing]}</Badge>
 }
 
@@ -72,7 +73,7 @@ function AthleteDetails({ athlete, data, season }: { athlete: AthleteAttendanceS
       return <div key={`${event.category}:${event.sessionId}`} className="rounded-lg border p-3 text-sm">
         <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-medium">{event.date} · {event.programName}</p><p className="text-xs text-muted-foreground">{categoryLabels[event.category]}{event.isMakeup ? " · Optional makeup" : ""}</p></div><Badge variant={!status ? "warning" : status === "absent" ? "destructive" : "outline"}>{status ? attendanceLabels[status] : "Not recorded"}</Badge></div>
         {event.notes ? <p className="mt-2 whitespace-pre-wrap break-words">{event.notes}</p> : null}
-        {event.reviewedAt ? <p className="mt-2 text-xs text-muted-foreground">Reviewed by {event.reviewedBy ? data.reviewers[event.reviewedBy] ?? "Staff member" : "Former staff member"} · {new Date(event.reviewedAt).toLocaleString()}</p> : null}
+        {event.reviewedAt ? <p className="mt-2 text-xs text-muted-foreground">Reviewed by {event.reviewedBy ? data.reviewers[event.reviewedBy] ?? "Staff member" : "Former staff member"} · {new Date(event.reviewedAt).toLocaleString("en-US", { timeZone: organizationTimeZone })}</p> : null}
         <Link className="mt-2 inline-block text-xs font-medium underline" href={`/account/admin/sessions?kind=${event.category === "cheer" ? "cheer" : "class"}&session=${encodeURIComponent(event.sessionId)}`}>Review session attendance</Link>
       </div>
     })}</div> : <p className="text-sm text-muted-foreground">No attendance records or assigned past sessions in this season.</p>}

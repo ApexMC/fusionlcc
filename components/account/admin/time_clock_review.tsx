@@ -43,9 +43,10 @@ function formatPeriod(start: string, end: string) {
     return formatDate(start)
   }
 
-  endDate.setDate(endDate.getDate() - 1)
+  // The period end is exclusive, so label it with the last moment inside it.
+  const lastIncludedInstant = new Date(endDate.getTime() - 1)
 
-  return `${formatDate(start)} - ${formatDate(endDate.toISOString())}`
+  return `${formatDate(start)} - ${formatDate(lastIncludedInstant.toISOString())}`
 }
 
 function PunchDecisionControls({
@@ -106,7 +107,7 @@ function PunchMobileCard({
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="font-medium">
-            {formatDate(entry.workDate ?? entry.clockInAt)}
+            {formatDate(entry.clockInAt || entry.workDate)}
           </div>
           <div className="text-xs text-muted-foreground">
             {formatTime(entry.clockInAt)} -{" "}
@@ -179,6 +180,15 @@ function CoachPunchGroup({
   const hasPendingEntries = entries.some((entry) =>
     isPendingTimeClockStatus(localStatuses[entry.entryId] ?? entry.status)
   )
+  const currentPeriodEntryIds = new Set(
+    coach.currentPeriodEntries.map((entry) => entry.entryId)
+  )
+  const earlierPendingCount = coach.historyEntries.filter(
+    (entry) =>
+      !currentPeriodEntryIds.has(entry.entryId) &&
+      Boolean(entry.clockOutAt) &&
+      isPendingTimeClockStatus(localStatuses[entry.entryId] ?? entry.status)
+  ).length
 
   return (
     <div className="rounded-lg border bg-background p-4">
@@ -257,6 +267,26 @@ function CoachPunchGroup({
               </Button>
             </div>
           </div>
+          {!showingHistory && earlierPendingCount ? (
+            <div
+              role="status"
+              className="mt-3 flex flex-col gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between dark:text-amber-200"
+            >
+              <span>
+                {earlierPendingCount} pending{" "}
+                {earlierPendingCount === 1 ? "punch is" : "punches are"} from
+                an earlier pay period.
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => onToggleHistory(coach.coachUserId)}
+              >
+                Review in full history
+              </Button>
+            </div>
+          ) : null}
           {entries.length ? (
             <>
               <div className="mt-4 space-y-3 pr-1 max-h-100 overflow-y-auto md:hidden">
@@ -297,7 +327,7 @@ function CoachPunchGroup({
                       return (
                         <TableRow key={entry.entryId}>
                           <TableCell>
-                            {formatDate(entry.workDate ?? entry.clockInAt)}
+                            {formatDate(entry.clockInAt || entry.workDate)}
                           </TableCell>
                           <TableCell>{formatTime(entry.clockInAt)}</TableCell>
                           <TableCell>

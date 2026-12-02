@@ -61,7 +61,7 @@ export function normalizeEnrollmentPaymentStatus(
     : paymentStatus ?? null
 }
 
-export type ParentEnrollmentPaymentContext = {
+type ParentEnrollmentPaymentContext = {
   userId: string
   enrollment: EnrollmentRecord
   athlete: AthleteRecord
@@ -316,7 +316,7 @@ export function getClassBillingConfig(classRecord: ClassRecord) {
 
 type MultiAthleteDiscountTier = "2" | "3+"
 
-export function getMultiAthleteDiscountTier(
+function getMultiAthleteDiscountTier(
   activeEnrollmentCount: number
 ): MultiAthleteDiscountTier | null {
   if (activeEnrollmentCount < 1) {

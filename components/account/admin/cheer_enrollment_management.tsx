@@ -18,6 +18,11 @@ import {
   updateCheerEnrollmentAdminStatus,
 } from "@/app/actions/cheer-enrollments"
 import { EnrollmentStatusBadge } from "@/components/account/enrollment_status_badge"
+import {
+  EnrollmentStatusConfirmDialog,
+  requiresStatusChangeConfirmation,
+  type EnrollmentStatusChangeRequest,
+} from "@/components/account/admin/enrollment_status_confirm_dialog"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -466,6 +471,8 @@ export function CheerEnrollmentManagement({
   const [query, setQuery] = React.useState("")
   const [status, setStatus] = React.useState<(typeof statuses)[number]>("all")
   const [busyId, setBusyId] = React.useState<string | null>(null)
+  const [statusChangeRequest, setStatusChangeRequest] =
+    React.useState<EnrollmentStatusChangeRequest | null>(null)
   const [expandedId, setExpandedId] = React.useState<string | null>(null)
   const [localStatuses, setLocalStatuses] = React.useState<
     Record<string, string>
@@ -498,6 +505,38 @@ export function CheerEnrollmentManagement({
     [visibleEnrollments]
   )
 
+  function requestStatusChange(
+    enrollment: CheerEnrollmentDisplayRecord,
+    nextStatus: string
+  ) {
+    if (nextStatus === enrollment.status) {
+      return
+    }
+
+    if (!requiresStatusChangeConfirmation(nextStatus)) {
+      void updateStatus(enrollment.enrollmentId, nextStatus)
+      return
+    }
+
+    setStatusChangeRequest({
+      enrollmentId: enrollment.enrollmentId,
+      athleteName: enrollment.athleteName,
+      programName: enrollment.teamName,
+      nextStatus,
+      // Cheer decisions only email families on approval.
+      notifiesParent: false,
+      hasSubscription: Boolean(
+        enrollment.tuitionSubscriptionId || enrollment.feeSubscriptionId
+      ),
+    })
+  }
+
+  async function confirmStatusChange(request: EnrollmentStatusChangeRequest) {
+    if (await updateStatus(request.enrollmentId, request.nextStatus)) {
+      setStatusChangeRequest(null)
+    }
+  }
+
   async function updateStatus(enrollmentId: string, nextStatus: string) {
     setBusyId(enrollmentId)
 
@@ -513,7 +552,7 @@ export function CheerEnrollmentManagement({
           description: result.message,
           variant: "error",
         })
-        return
+        return false
       }
 
       setLocalStatuses((current) => ({
@@ -528,6 +567,7 @@ export function CheerEnrollmentManagement({
         variant: result.warning ? "error" : "success",
       })
       router.refresh()
+      return true
     } catch (caughtError) {
       toast({
         title: "Status update failed",
@@ -537,12 +577,20 @@ export function CheerEnrollmentManagement({
             : "Please try again.",
         variant: "error",
       })
+      return false
     } finally {
       setBusyId(null)
     }
   }
 
   return (
+    <>
+    <EnrollmentStatusConfirmDialog
+      request={statusChangeRequest}
+      busy={Boolean(statusChangeRequest && busyId === statusChangeRequest.enrollmentId)}
+      onCancel={() => setStatusChangeRequest(null)}
+      onConfirm={(request) => void confirmStatusChange(request)}
+    />
     <Card className="w-full bg-white dark:bg-black">
       <CardHeader>
         <div className="flex items-center justify-between gap-3">
@@ -657,7 +705,7 @@ export function CheerEnrollmentManagement({
                               variant="destructive"
                               disabled={Boolean(busyId)}
                               onClick={() =>
-                                updateStatus(enrollment.enrollmentId, "denied")
+                                requestStatusChange(enrollment, "denied")
                               }
                             >
                               <X />
@@ -741,7 +789,7 @@ export function CheerEnrollmentManagement({
                             value={enrollment.status}
                             disabled={busyId === enrollment.enrollmentId}
                             onValueChange={(value) =>
-                              updateStatus(enrollment.enrollmentId, value)
+                              requestStatusChange(enrollment, value)
                             }
                             options={statuses
                               .filter((option) => option !== "all")
@@ -843,7 +891,7 @@ export function CheerEnrollmentManagement({
                             value={enrollment.status}
                             disabled={busyId === enrollment.enrollmentId}
                             onValueChange={(value) =>
-                              updateStatus(enrollment.enrollmentId, value)
+                              requestStatusChange(enrollment, value)
                             }
                             options={statuses
                               .filter((option) => option !== "all")
@@ -875,5 +923,6 @@ export function CheerEnrollmentManagement({
         </div>
       </CardContent>
     </Card>
+    </>
   )
 }

@@ -4,7 +4,7 @@ import type {
   CheerEnrollmentRecord,
 } from "@/lib/account/types"
 
-export type CsvValue = string | number | boolean | null | undefined
+type CsvValue = string | number | boolean | null | undefined
 export type CsvRow = Record<string, CsvValue>
 export type CoverageState = "subscribed" | "payment-not-required" | "attention" | "not-subscribed" | "unknown"
 
@@ -23,7 +23,7 @@ export const coverageLabels: Record<CoverageState, string> = {
   unknown: "Unknown",
 }
 
-export type SubscriptionRow = CsvRow & {
+type SubscriptionRow = CsvRow & {
   Parent: string
   Athlete: string
   Program: string
@@ -35,7 +35,7 @@ export type SubscriptionRow = CsvRow & {
   "Subscription IDs": string
 }
 
-export type SubscriptionAuditRecord = {
+type SubscriptionAuditRecord = {
   key: string
   coverageState: CoverageState
   exportRow: SubscriptionRow
@@ -197,7 +197,7 @@ export function buildRecurringRevenueMetric(
   }
 }
 
-export function escapeCsvValue(value: CsvValue) {
+function escapeCsvValue(value: CsvValue) {
   if (value === null || value === undefined) {
     return ""
   }

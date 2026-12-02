@@ -6,7 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { getStripe } from "@/lib/stripe/server"
 import { fetchAllRows } from "@/lib/account/pagination"
 import { isEndedSubscription } from "@/lib/account/customer-billing-types"
-import type { BillingCreditPage, BillingInvoice, BillingInvoiceDetail, BillingInvoicePage, BillingSubscription, CustomerBillingData } from "@/lib/account/customer-billing-types"
+import type { BillingBalance, BillingCreditPage, BillingInvoice, BillingInvoiceDetail, BillingInvoicePage, BillingSubscription, CustomerBillingData } from "@/lib/account/customer-billing-types"
 
 export class BillingError extends Error {
   constructor(message: string, public status = 400) { super(message) }
@@ -23,7 +23,7 @@ type Enrollment = {
   fee_subscription_id?: string | null
 }
 type BillingLink = { kind: "class" | "cheer"; enrollmentId: string; athleteName: string; subscriptionIds: string[] }
-export type BillingContext = { userId: string; customerIds: string[]; links: BillingLink[] }
+type BillingContext = { userId: string; customerIds: string[]; links: BillingLink[] }
 
 const stripeId = (value: string | { id: string } | null | undefined) => typeof value === "string" ? value : value?.id ?? null
 
@@ -67,7 +67,7 @@ export async function getCustomerBillingContext(): Promise<BillingContext> {
   return { userId: session.userId, customerIds, links }
 }
 
-export function requireBillingCustomer(context: BillingContext, customerId: string | null) {
+function requireBillingCustomer(context: BillingContext, customerId: string | null) {
   if (!customerId || !context.customerIds.includes(customerId)) {
     throw new BillingError("This billing record does not belong to your account.", 403)
   }
@@ -123,7 +123,7 @@ function subscriptionRecord(context: BillingContext, subscription: Stripe.Subscr
       (subscription.default_source ? null : customerDefault), canManage: canManage(subscription, link) }
 }
 
-export function invoiceRecord(invoice: Stripe.Invoice): BillingInvoice {
+function invoiceRecord(invoice: Stripe.Invoice): BillingInvoice {
   return { id: invoice.id, customerId: stripeId(invoice.customer)!, number: invoice.number,
     created: invoice.created, status: invoice.status ?? "draft", currency: invoice.currency,
     total: invoice.total, amountPaid: invoice.amount_paid, amountRemaining: invoice.amount_remaining,
@@ -170,6 +170,29 @@ export async function getBillingInvoice(context: BillingContext, invoiceId: stri
     creditNotes: invoice.pre_payment_credit_notes_amount + invoice.post_payment_credit_notes_amount }
 }
 
+/** Stripe signs: a negative amount is available credit; positive is carried to the next invoice. */
+function customerBalances(customer: Stripe.Customer, fallbackCurrency?: string | null): BillingBalance[] {
+  // The multi-currency field uses the opposite sign to customer.balance and the ledger.
+  const balances = new Map(Object.entries(customer.invoice_credit_balance ?? {}).map(([currency, amount]) => [currency, -amount]))
+  const currency = customer.currency ?? fallbackCurrency
+  if (currency && !balances.has(currency)) balances.set(currency, customer.balance)
+  return [...balances].map(([currency, amount]) => ({ currency, amount }))
+}
+
+/** The family's Stripe balance per currency, summed across its billing accounts. */
+export async function getCustomerBalanceTotals(context: BillingContext): Promise<BillingBalance[]> {
+  if (!context.customerIds.length) return []
+  const stripe = getStripe()
+  const customers = await Promise.all(context.customerIds.map(customerId =>
+    stripe.customers.retrieve(customerId, { expand: ["invoice_credit_balance"] })))
+  const totals = new Map<string, number>()
+  for (const customer of customers) {
+    if (customer.deleted) continue
+    for (const { currency, amount } of customerBalances(customer)) totals.set(currency, (totals.get(currency) ?? 0) + amount)
+  }
+  return [...totals].map(([currency, amount]) => ({ currency, amount }))
+}
+
 export async function getCustomerBilling(context: BillingContext): Promise<CustomerBillingData> {
   const stripe = context.customerIds.length ? getStripe() : null
   const accounts = await Promise.all(context.customerIds.map(async (customerId, index) => {
@@ -186,13 +209,11 @@ export async function getCustomerBilling(context: BillingContext): Promise<Custo
     const defaultMethod = stripeId(customer.invoice_settings.default_payment_method)
     const productNames = await getSubscriptionProductNames(subscriptions)
     const records = subscriptions.map(subscription => subscriptionRecord(context, subscription, defaultMethod, productNames))
-    // The multi-currency field uses the opposite sign to customer.balance and the ledger.
-    const balances = new Map(Object.entries(customer.invoice_credit_balance ?? {}).map(([currency, amount]) => [currency, -amount]))
-    const currency = customer.currency ?? creditPage.transactions[0]?.currency ?? subscriptions[0]?.currency ?? invoicePage.invoices[0]?.currency
-    if (currency && !balances.has(currency)) balances.set(currency, customer.balance)
+    const balances = customerBalances(customer,
+      creditPage.transactions[0]?.currency ?? subscriptions[0]?.currency ?? invoicePage.invoices[0]?.currency)
     return { invoicePage, creditPage, subscriptions: records, customer: { id: customerId,
       label: context.customerIds.length > 1 ? `Billing account ${index + 1}` : "Family billing",
-      balances: [...balances].map(([currency, amount]) => ({ currency, amount })),
+      balances,
       email: customer.email, methods: methods.map(method => ({ id: method.id,
         label: method.card?.brand ?? method.us_bank_account?.bank_name ?? method.type.replaceAll("_", " "),
         last4: method.card?.last4 ?? method.us_bank_account?.last4 ?? method.sepa_debit?.last4 ?? null,

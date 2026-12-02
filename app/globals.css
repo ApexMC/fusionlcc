@@ -52,34 +52,6 @@ html {
   scroll-behavior: smooth;
 }
 
-.gradient-button {
-  background: linear-gradient(90deg, #FF2D95, #FF824A, #FFD700, #FF824A, #FF2D95);
-  background-size: 200% 200%;
-  animation: gradientShift 5s ease infinite;
-  color: white;
-  padding: 0.75rem 1.5rem;
-  border-radius: 9999px;
-  font-weight: bold;
-  transition: background-position 0.3s ease;
-}
-
-.gradient-text {
-  font-size: var(--text-size);
-  font-weight: bold;
-  background: linear-gradient(90deg, #9217cf, #c85bff, #dc95ff);
-  background-size: 300% 300%;
-  animation: gradientShift 5s ease infinite;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-@keyframes gradientShift {
-  0% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
-}
-
 :root {
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);

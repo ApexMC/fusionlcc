@@ -20,19 +20,31 @@ function isSupportedEmailOtpType(
   return supportedEmailOtpTypes.some((type) => type === value);
 }
 
-function getSafeRedirectPath(value: string | null) {
-  if (!value || !value.startsWith("/") || value.startsWith("//")) {
+function getSafeRedirectPath(value: string | null, requestUrl: string) {
+  if (!value || !value.startsWith("/")) {
     return "/login";
   }
 
-  return value;
+  // Resolve the path the same way the redirect will, so tricks such as
+  // "//host" or "/\host" cannot send the user to another origin.
+  const origin = new URL(requestUrl).origin;
+  const resolved = new URL(value, origin);
+
+  if (resolved.origin !== origin) {
+    return "/login";
+  }
+
+  return `${resolved.pathname}${resolved.search}${resolved.hash}`;
 }
 
 export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get("code");
   const tokenHash = request.nextUrl.searchParams.get("token_hash");
   const type = request.nextUrl.searchParams.get("type");
-  const next = getSafeRedirectPath(request.nextUrl.searchParams.get("next"));
+  const next = getSafeRedirectPath(
+    request.nextUrl.searchParams.get("next"),
+    request.url
+  );
   const supabase = await createClient();
 
   let error = null;

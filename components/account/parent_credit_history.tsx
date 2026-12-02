@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { formatBillingMoney } from "@/lib/account/customer-billing-types"
 import type { BillingCreditPage, BillingCreditTransaction, BillingCustomer } from "@/lib/account/customer-billing-types"
+import { organizationTimeZone } from "@/lib/date_keys"
 
 function activity(transaction: BillingCreditTransaction) {
   const labels: Record<string, string> = {
@@ -64,7 +65,7 @@ export function ParentCreditHistory({ customers, pages, disabled, busy, onMore, 
             {page.transactions.map(transaction => <li key={transaction.id} className="flex flex-col justify-between gap-3 py-4 @lg/billing-card:flex-row @lg/billing-card:items-start">
               <div className="min-w-0 space-y-1">
                 <p className="text-sm font-medium">{activity(transaction)}</p>
-                <p className="text-xs text-muted-foreground">{new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(new Date(transaction.created * 1000))}{transaction.creditNoteNumber ? ` · Credit note ${transaction.creditNoteNumber}` : ""}</p>
+                <p className="text-xs text-muted-foreground">{new Intl.DateTimeFormat("en-US", { timeZone: organizationTimeZone, month: "short", day: "numeric", year: "numeric" }).format(new Date(transaction.created * 1000))}{transaction.creditNoteNumber ? ` · Credit note ${transaction.creditNoteNumber}` : ""}</p>
                 {transaction.invoiceId ? <Button variant="link" size="sm" className="h-auto max-w-full justify-start whitespace-normal p-0 text-xs" disabled={disabled} onClick={() => onInvoice(transaction.invoiceId!)}>{busy === transaction.invoiceId ? <LoaderCircle className="size-3 animate-spin" /> : null}View invoice{transaction.invoiceNumber ? ` ${transaction.invoiceNumber}` : ""}</Button> : null}
               </div>
               <dl className="flex shrink-0 flex-wrap gap-6 text-sm @lg/billing-card:text-right">

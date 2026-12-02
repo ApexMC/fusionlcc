@@ -1,5 +1,15 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import {
+    BillingError,
+    getCustomerBalanceTotals,
+    getCustomerBillingContext,
+} from "@/lib/account/customer-billing";
+import {
+    formatBillingMoney,
+    type BillingBalance,
+} from "@/lib/account/customer-billing-types";
 import { SectionLink } from "@/components/navigation/section-link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatPhoneNumber } from "@/functions/shared_functions";
@@ -49,6 +59,7 @@ import {
     AccountDashboardFrame,
     DashboardHeader,
     DashboardLinkGrid,
+    DashboardStatCard,
     DashboardStatGrid,
     type DashboardNavItem,
     type DashboardStat,
@@ -157,6 +168,8 @@ function getAdminDashboardLinks(
     const attendanceAttention = attendanceSummaries.filter((athlete) => ["approaching", "at-limit", "over-limit"].includes(athlete.standing)).length;
     const reviewQueue = dashboardData.reviewQueue;
     const billingSetup = findActionItem(dashboardData, "Class billing setup");
+    const totalEnrollments =
+        dashboardData.allEnrollments.length + dashboardData.cheerEnrollments.length;
     const unfilledAttendanceSessions = getUnfilledAttendanceSessionCount(
         dashboardData.classSessions
     );
@@ -179,7 +192,7 @@ function getAdminDashboardLinks(
             return {
                 ...section,
                 href: attendanceAttention ? `${section.href}?filter=attention` : section.href,
-                badge: attendanceData.notices.length ? "Attendance setup incomplete" : attendanceSeason ? `${attendanceAttention} approaching or at limits` : "Set up a season",
+                badge: attendanceData.notices.length ? "Attendance setup incomplete" : attendanceSeason ? `${countLabel(attendanceAttention, "athlete")} near or over limits` : "Set up a season",
                 tone: attendanceAttention || !attendanceSeason || attendanceData.notices.length ? "warning" : "default",
                 detail: attendanceSeason?.name ?? "Add dates to track seasonal allowances",
             };
@@ -187,7 +200,7 @@ function getAdminDashboardLinks(
         if (section.href.endsWith("/reporting")) {
             return {
                 ...section,
-                detail: countLabel(dashboardData.allEnrollments.length, "record"),
+                detail: countLabel(totalEnrollments, "enrollment record"),
             };
         }
 
@@ -196,7 +209,7 @@ function getAdminDashboardLinks(
                 ...section,
                 badge: actionBadge(reviewQueue, "pending request"),
                 tone: reviewQueue?.tone,
-                detail: countLabel(dashboardData.allEnrollments.length, "enrollment"),
+                detail: countLabel(totalEnrollments, "enrollment"),
             };
         }
 
@@ -237,7 +250,7 @@ function getAdminDashboardLinks(
         if (section.href.endsWith("/customers")) {
             return {
                 ...section,
-                detail: `${dashboardData.metrics.parentAccounts.value} parent accounts`,
+                detail: countLabel(Number(dashboardData.metrics.parentAccounts.value) || 0, "parent account"),
             };
         }
 
@@ -275,7 +288,9 @@ function getAdminDashboardStats(
         {
             label: "Ready to bill",
             value: readyToBill?.value ?? "0",
-            href: "/account/admin/customers",
+            href: Number(readyToBill?.value)
+                ? "/account/admin/customers?payment=ready_to_pay"
+                : "/account/admin/customers",
             detail: readyToBill?.detail,
             tone: readyToBill?.tone,
         },
@@ -353,17 +368,6 @@ function getCoachDashboardStats(
     ];
 }
 
-function formatCurrency(value: number | null | undefined) {
-    if (typeof value !== "number") {
-        return "N/A";
-    }
-
-    return new Intl.NumberFormat("en-US", {
-        style: "currency",
-        currency: "USD",
-    }).format(value);
-}
-
 function formatParentName(parent: ParentRecord | null) {
     return (
         [parent?.first_name, parent?.last_name].filter(Boolean).join(" ") ||
@@ -426,18 +430,15 @@ function getParentEnrollmentCounts(enrollments: ParentEnrollmentSummary[]) {
 }
 
 function getParentDashboardStats({
-    parent,
     athleteCount,
     enrollments,
     weeklyEventCount,
 }: {
-    parent: ParentRecord | null;
     athleteCount: number;
     enrollments: ParentEnrollmentSummary[];
     weeklyEventCount: number;
 }): DashboardStat[] {
     const counts = getParentEnrollmentCounts(enrollments);
-    const balance = parent?.balance;
 
     return [
         {
@@ -465,27 +466,84 @@ function getParentDashboardStats({
             detail: `${countLabel(weeklyEventCount, "event")} this week`,
             tone: "default",
         },
-        {
-            label: typeof balance === "number" && balance < 0 ? "Account Balance" : "Account Credit",
-            value: formatCurrency(balance),
-            href: "#credit-balance",
-            detail:
-                typeof balance !== "number"
-                    ? "Balance not available"
-                    : balance < 0
-                      ? "Outstanding balance"
-                      : "Automatically applied to next payment",
-            tone:
-                typeof balance === "number" && balance < 0
-                    ? "warning"
-                    : typeof balance === "number" && balance > 0
-                      ? "success"
-                      : "default",
-        },
     ];
 }
 
-export default async function AccountPage() {
+const creditBalanceHref = "#credit-balance";
+
+// Uses the same Stripe balance as the Subscriptions & Payments section.
+// Stripe signs: a negative amount is available credit; positive is carried
+// forward to the next invoice.
+function getParentCreditStat(balances: BillingBalance[]): DashboardStat {
+    const nonZeroBalances = balances.filter((balance) => balance.amount !== 0);
+
+    if (!nonZeroBalances.length) {
+        return {
+            label: "Account credit",
+            value: formatBillingMoney(0, balances[0]?.currency ?? "usd"),
+            href: creditBalanceHref,
+            detail: balances.length ? "No credit available" : "No billing account yet",
+            tone: "default",
+        };
+    }
+
+    if (nonZeroBalances.length > 1) {
+        return {
+            label: "Account balance",
+            value: "See billing",
+            href: creditBalanceHref,
+            detail: "Balances in more than one currency",
+            tone: "default",
+        };
+    }
+
+    const [{ amount, currency }] = nonZeroBalances;
+
+    return amount < 0
+        ? {
+              label: "Account credit",
+              value: formatBillingMoney(-amount, currency),
+              href: creditBalanceHref,
+              detail: "Applied automatically to your next invoice",
+              tone: "success",
+          }
+        : {
+              label: "Balance carried forward",
+              value: formatBillingMoney(amount, currency),
+              href: creditBalanceHref,
+              detail: "Added to your next invoice",
+              tone: "warning",
+          };
+}
+
+async function ParentCreditStat() {
+    let stat: DashboardStat;
+
+    try {
+        const context = await getCustomerBillingContext();
+        stat = getParentCreditStat(await getCustomerBalanceTotals(context));
+    } catch (error) {
+        if (!(error instanceof BillingError)) {
+            console.error("Parent dashboard credit balance could not be loaded", error);
+        }
+
+        stat = {
+            label: "Account credit",
+            value: "Unavailable",
+            href: creditBalanceHref,
+            detail: "Your billing balance could not be loaded",
+            tone: "default",
+        };
+    }
+
+    return <DashboardStatCard stat={stat} />;
+}
+
+export default async function AccountPage({
+    searchParams,
+}: {
+    searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
     const session = await getAccountSession();
 
     if (!session) {
@@ -497,12 +555,20 @@ export default async function AccountPage() {
         const supabase = createAdminClient();
         const primaryUserId = session.primaryUserId ?? session.userId;
         const isAuthorizedAccount = primaryUserId !== session.userId;
-        const parent = await getParentForUser(primaryUserId);
-        const authorizedAccounts = await getAuthorizedAccounts();
-        const { data: athletes, error: athletesError } = await supabase
-        .from("Athletes")
-        .select("athlete_id, first_name, last_name, dob, phone, shirt_size, gender")
-        .eq("user_id", primaryUserId);
+        const todayDateKey = getDateKeyInTimeZone();
+        const [parent, authorizedAccounts, athletesResult, parentEnrollmentData, query] = await Promise.all([
+            getParentForUser(primaryUserId),
+            getAuthorizedAccounts(),
+            supabase
+                .from("Athletes")
+                .select("athlete_id, first_name, last_name, dob, phone, shirt_size, gender")
+                .eq("user_id", primaryUserId)
+                .order("last_name", { ascending: true })
+                .order("first_name", { ascending: true }),
+            getParentDashboardData(primaryUserId, todayDateKey),
+            searchParams,
+        ]);
+        const { data: athletes, error: athletesError } = athletesResult;
 
         if (athletesError) {
             throw new Error(athletesError.message);
@@ -512,8 +578,7 @@ export default async function AccountPage() {
             ...athlete,
             athlete_id: Number(athlete.athlete_id),
         }));
-        const todayDateKey = getDateKeyInTimeZone();
-        const parentEnrollmentData = await getParentDashboardData(primaryUserId, todayDateKey);
+        const checkoutCanceled = query.checkout === "canceled";
         const parentEnrollments = getParentEnrollments(parentEnrollmentData.athletes);
         const parentAddress = formatParentAddress(parent);
             
@@ -546,14 +611,39 @@ export default async function AccountPage() {
                         </div>
                     }
                 />
+                {checkoutCanceled ? (
+                    <p
+                        role="status"
+                        className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200"
+                    >
+                        Checkout was canceled and no payment was made. You can
+                        pay for an approved enrollment at any time from the
+                        Enrollments section below.
+                    </p>
+                ) : null}
                 <DashboardStatGrid
                     stats={getParentDashboardStats({
-                        parent,
                         athleteCount: athleteCards.length,
                         enrollments: parentEnrollments,
                         weeklyEventCount: parentEnrollmentData.weeklyEventCount,
                     })}
-                />
+                >
+                    {/* Stripe is slower than the database; stream this card in. */}
+                    <Suspense
+                        fallback={
+                            <DashboardStatCard
+                                stat={{
+                                    label: "Account credit",
+                                    value: "…",
+                                    href: creditBalanceHref,
+                                    detail: "Loading your billing balance",
+                                }}
+                            />
+                        }
+                    >
+                        <ParentCreditStat />
+                    </Suspense>
+                </DashboardStatGrid>
                 <section
                     id="family-profile"
                     className="grid scroll-mt-24 mb-8 w-full grid-cols-1 gap-4 lg:grid-cols-1"

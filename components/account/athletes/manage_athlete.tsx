@@ -56,8 +56,14 @@ export default function ManageAthleteCard({
     const [error, setError] = useState<string | null>(null)
 
     const dialogOpen = open ?? internalOpen
+    const athleteName = [first_name, last_name].filter(Boolean).join(" ") || "athlete"
     const handleOpenChange = (nextOpen: boolean) => {
       setError(null)
+      if (!nextOpen) {
+        // Discard menu selections that were not saved.
+        setShirtSize(shirt_size)
+        setGender(gender)
+      }
       if (open === undefined) {
         setInternalOpen(nextOpen)
       }
@@ -98,7 +104,7 @@ export default function ManageAthleteCard({
     return (
         <Dialog open={dialogOpen} onOpenChange={handleOpenChange}>
             {showTrigger ? <DialogTrigger asChild>
-                <Button className={athleteId ? "bg-transparent hover:bg-zinc-300 text-white font-bold" : "bg-purple-500 dark:bg-purple-500 dark:hover:bg-purple-600 hover:bg-purple-600 text-white font-bold"} type="button" variant="outline">{icon}</Button>
+                <Button className={athleteId ? "bg-transparent hover:bg-zinc-300 text-white font-bold" : "bg-purple-500 dark:bg-purple-500 dark:hover:bg-purple-600 hover:bg-purple-600 text-white font-bold"} type="button" variant="outline" aria-label={athleteId ? `Edit ${athleteName}` : undefined}>{icon}</Button>
             </DialogTrigger> : null}
             <DialogContent className="sm:max-w-sm">
                 <form onSubmit={handleSubmit}>
@@ -117,7 +123,7 @@ export default function ManageAthleteCard({
                     </Field>
                     <Field>
                         <Label htmlFor="last-name-1">Last Name</Label>
-                        <Input id="last-name-1" name="last_name" defaultValue={last_name ?? ""} placeholder="Doe"/>
+                        <Input id="last-name-1" name="last_name" defaultValue={last_name ?? ""} placeholder="Doe" required/>
                     </Field>
                     <Field>
                         <Label htmlFor="gender-1">

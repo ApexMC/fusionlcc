@@ -7,6 +7,7 @@ import {
   requireAdminSession,
   requireStaffSession,
 } from "@/lib/account/auth"
+import { getDateKeyInTimeZone } from "@/lib/date_keys"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 type ActionResult = {
@@ -85,7 +86,8 @@ export async function clockInCoach({
 
   const { error } = await supabase.from("CoachTimeClockEntries").insert({
     coach_user_id: session.userId,
-    work_date: clockedAt,
+    // The gym's calendar day, not the UTC day, so evening shifts stay on the right date.
+    work_date: getDateKeyInTimeZone(now),
     clock_in_at: clockedAt,
     clock_in_note: normalizeNote(note),
     status: "pending",
@@ -278,7 +280,7 @@ export async function updateCoachTimeClockEntry({
   const { data, error } = await supabase
     .from("CoachTimeClockEntries")
     .update({
-      work_date: normalizedClockInAt,
+      work_date: getDateKeyInTimeZone(new Date(normalizedClockInAt)),
       clock_in_at: normalizedClockInAt,
       clock_out_at: normalizedClockOutAt,
       clock_in_note: normalizeNote(clockInNote),

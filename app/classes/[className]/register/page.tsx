@@ -1,6 +1,6 @@
 import RegistrationForm from "@/components/classes/registration_form";
 import { notFound } from "next/navigation";
-import { getAccountSession, getParentForUser } from "@/lib/account/auth";
+import { getAccountSession } from "@/lib/account/auth";
 import { redirect } from "next/navigation";
 import { getClassRegistrationRequestData } from "@/lib/account/data";
 import { getPublicClassBySlug } from "@/lib/classes/data";
@@ -16,10 +16,9 @@ export default async function Register({
   }
 
   const { className } = await params;
-  const [classData, requestData, parent] = await Promise.all([
+  const [classData, requestData] = await Promise.all([
     getPublicClassBySlug(className),
     getClassRegistrationRequestData(session.primaryUserId ?? session.userId),
-    getParentForUser(session.primaryUserId ?? session.userId),
   ]);
   if (!classData) return notFound();
 
@@ -36,7 +35,6 @@ export default async function Register({
             className: classRecord.className,
           }))}
           athletes={requestData.athletes}
-          parent={parent}
           blockedEnrollmentAthleteIds={requestData.blockedEnrollmentAthleteIds}
         />
       </main>

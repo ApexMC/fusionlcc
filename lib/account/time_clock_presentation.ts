@@ -1,4 +1,5 @@
 import type { CoachTimeClockEntry } from "@/lib/account/types"
+import { organizationTimeZone } from "@/lib/date_keys"
 
 export function parseTimeClockDate(value: string | null) {
   if (!value) {
@@ -18,6 +19,7 @@ export function formatTimeClockDate(value: string | null) {
   }
 
   return new Intl.DateTimeFormat("en-US", {
+    timeZone: organizationTimeZone,
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -32,6 +34,7 @@ export function formatTimeClockTime(value: string | null) {
   }
 
   return new Intl.DateTimeFormat("en-US", {
+    timeZone: organizationTimeZone,
     hour: "numeric",
     minute: "2-digit",
   }).format(date)
@@ -45,6 +48,7 @@ export function formatTimeClockDateTime(value: string | null) {
   }
 
   return new Intl.DateTimeFormat("en-US", {
+    timeZone: organizationTimeZone,
     month: "short",
     day: "numeric",
     hour: "numeric",

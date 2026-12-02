@@ -1,7 +1,7 @@
 export const absenceLimits = { excused: 4, unexcused: 2 } as const
 
-export type AttendanceCategory = "cheer" | "gymnastics" | "other"
-export type AttendanceStatus = "present" | "absent" | "excused" | "late"
+type AttendanceCategory = "cheer" | "gymnastics" | "other"
+type AttendanceStatus = "present" | "absent" | "excused" | "late"
 export type AttendanceStanding = "over-limit" | "at-limit" | "approaching" | "within" | "no-records" | "not-applicable"
 export type AttendanceSeason = { id: string; name: string; startsOn: string; endsOn: string }
 export type AttendanceAthlete = {
@@ -21,7 +21,7 @@ export type SavedAttendance = {
   status: string | null; notes: string | null; reviewedAt: string | null
   reviewedBy: string | null; isMakeup: boolean
 }
-export type AttendanceEvent = SavedAttendance & {
+type AttendanceEvent = SavedAttendance & {
   athleteId: string; category: AttendanceCategory; date: string | null
   programId: string; programName: string; sessionStatus: string
 }
@@ -54,7 +54,7 @@ export const standingLabels: Record<AttendanceStanding, string> = {
   "over-limit": "Over limit", "at-limit": "At limit", approaching: "Approaching limit",
   within: "Within limits", "no-records": "No attendance recorded", "not-applicable": "Tracking only",
 }
-export const standingPriority: Record<AttendanceStanding, number> = {
+const standingPriority: Record<AttendanceStanding, number> = {
   "over-limit": 0, "at-limit": 1, approaching: 2, "no-records": 3, within: 4, "not-applicable": 5,
 }
 
@@ -69,7 +69,7 @@ export function isCanceledSession(status: string) {
   return ["canceled", "cancelled"].includes(status.trim().toLowerCase())
 }
 
-export function getAbsenceStanding(excused: number, unexcused: number): AttendanceStanding {
+function getAbsenceStanding(excused: number, unexcused: number): AttendanceStanding {
   if (excused > absenceLimits.excused || unexcused > absenceLimits.unexcused) return "over-limit"
   if (excused === absenceLimits.excused || unexcused === absenceLimits.unexcused) return "at-limit"
   if (excused >= absenceLimits.excused - 1 || unexcused >= absenceLimits.unexcused - 1) return "approaching"

@@ -1,13 +1,16 @@
 import "server-only"
 
-import { getDateKey, getDateKeyInTimeZone, parseDateKeyParts, shiftDateKey } from "@/lib/date_keys"
+import { getDateKey, getDateKeyInTimeZone, getDateKeyStartInTimeZone, parseDateKeyParts, shiftDateKey } from "@/lib/date_keys"
 import { formatSessionTimeLabel, getCalendarDateRange, type CalendarSession } from "@/lib/calendar"
 import { normalizeProgramType } from "@/lib/programs"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getStripe } from "@/lib/stripe/server"
 import { getAccountSession, requireAdminSession } from "@/lib/account/auth"
 import { fetchAllRows, isSchemaCompatibilityError } from "@/lib/account/pagination"
-import { isClassPaymentWaiverCheerEnrollment } from "@/lib/account/parent-enrollments"
+import {
+  getEnrollmentPaymentStatus,
+  isClassPaymentWaiverCheerEnrollment,
+} from "@/lib/account/parent-enrollments"
 import {
   buildCheerScheduleRosterCounts,
   buildRecurringRevenueMetric,
@@ -51,7 +54,6 @@ import type {
   EnrollmentDisplayRecord,
   EnrollmentRecord,
   OperationsActionItem,
-  ParentAthleteEnrollment,
   ParentRecord,
   ProgramEnrollmentDatum,
   ScheduleSeasonRecord,
@@ -318,7 +320,7 @@ export function resolveBillingDay(
   return null
 }
 
-export function toDisplayEnrollment(
+function toDisplayEnrollment(
   enrollment: EnrollmentRecord
 ): EnrollmentDisplayRecord {
   const athlete = firstRelation(enrollment.Athletes)
@@ -946,17 +948,44 @@ function toCoachTimeClockEntry(row: CoachTimeClockRow): CoachTimeClockEntry {
   }
 }
 
+function getMonthStartInOrganizationTimeZone(year: number, month: number) {
+  const normalizedYear = month > 12 ? year + 1 : year
+  const normalizedMonth = month > 12 ? month - 12 : month
+  const start = getDateKeyStartInTimeZone(
+    `${normalizedYear}-${String(normalizedMonth).padStart(2, "0")}-01`
+  )
+
+  if (!start) {
+    throw new Error("The pay period could not be calculated.")
+  }
+
+  return start
+}
+
+// Pay periods follow the organization's calendar month. Using the server's
+// own time zone (UTC in production) would move month-end evening shifts into
+// the next period and mislabel the period shown to admins.
 function getCurrentPayPeriod(now = new Date()) {
-  const year = now.getFullYear()
-  const month = now.getMonth()
-  const startDay = 1
-  const start = new Date(year, month, startDay)
-  const end = new Date(year, month + 1, 1)
+  const [year, month] = getDateKeyInTimeZone(now).split("-").map(Number)
 
   return {
-    periodStart: start.toISOString(),
-    periodEnd: end.toISOString(),
+    periodStart: getMonthStartInOrganizationTimeZone(year, month).toISOString(),
+    periodEnd: getMonthStartInOrganizationTimeZone(year, month + 1).toISOString(),
   }
+}
+
+function getEntryStartTime(entry: CoachTimeClockEntry) {
+  const clockedInAt = Date.parse(entry.clockInAt)
+
+  if (!Number.isNaN(clockedInAt)) {
+    return clockedInAt
+  }
+
+  const workDayStart = entry.workDate
+    ? getDateKeyStartInTimeZone(getDateKey(entry.workDate))
+    : null
+
+  return workDayStart ? workDayStart.getTime() : null
 }
 
 function isEntryInPeriod(
@@ -964,9 +993,18 @@ function isEntryInPeriod(
   periodStart: string,
   periodEnd: string
 ) {
-  const entryDate = entry.clockInAt || entry.workDate
+  const startedAt = getEntryStartTime(entry)
 
-  return Boolean(entryDate && entryDate >= periodStart && entryDate < periodEnd)
+  return (
+    startedAt !== null &&
+    startedAt >= Date.parse(periodStart) &&
+    startedAt < Date.parse(periodEnd)
+  )
+}
+
+// Only finished punches can be approved or denied.
+function isReviewablePendingEntry(entry: CoachTimeClockEntry) {
+  return entry.status === "pending" && Boolean(entry.clockOutAt)
 }
 
 function getEntryDurationMinutes(entry: CoachTimeClockEntry, now: Date) {
@@ -1109,9 +1147,9 @@ export async function getAdminTimeClockReviewData(): Promise<AdminTimeClockRevie
         now
       ),
       historyMinutes: getEntriesDurationMinutes(group.historyEntries, now),
-      pendingCount: group.currentPeriodEntries.filter(
-        (entry) => entry.status === "pending"
-      ).length,
+      // Count punches from earlier periods too, so unreviewed punches do not
+      // drop out of the review queue when a new pay period starts.
+      pendingCount: group.historyEntries.filter(isReviewablePendingEntry).length,
     }))
     .sort((first, second) => {
       if (first.pendingCount !== second.pendingCount) {
@@ -2080,15 +2118,57 @@ function buildReviewQueueAction(enrollments: EnrollmentStatusRecord[]) {
   } satisfies OperationsActionItem
 }
 
+// Matches the customer list: class tuition is waived for athletes on a cheer
+// team, and approved cheer enrollments also wait on checkout.
+function countEnrollmentsReadyToPay(
+  enrollments: EnrollmentDisplayRecord[],
+  cheerEnrollments: CheerEnrollmentDisplayRecord[]
+) {
+  const classPaymentWaivedAthleteIds = new Set(
+    cheerEnrollments
+      .filter(isClassPaymentWaiverCheerEnrollment)
+      .flatMap((enrollment) => (enrollment.athleteId ? [enrollment.athleteId] : []))
+  )
+  const paymentStatuses = [
+    ...enrollments.map((enrollment) =>
+      getEnrollmentPaymentStatus(
+        {
+          status: enrollment.status,
+          payment_status: enrollment.paymentStatus,
+          subscription_status: enrollment.subscriptionStatus,
+          stripe_subscription_id: enrollment.stripeSubscriptionId,
+        },
+        "class",
+        Boolean(
+          enrollment.athleteId &&
+            classPaymentWaivedAthleteIds.has(enrollment.athleteId)
+        )
+      )
+    ),
+    ...cheerEnrollments.map((enrollment) =>
+      getEnrollmentPaymentStatus(
+        {
+          status: enrollment.status,
+          payment_status: enrollment.paymentStatus,
+          subscription_status: enrollment.subscriptionStatus,
+          tuition_subscription_id: enrollment.tuitionSubscriptionId,
+          fee_subscription_id: enrollment.feeSubscriptionId,
+        },
+        "cheer"
+      )
+    ),
+  ]
+
+  return paymentStatuses.filter((status) => status === "ready_to_pay").length
+}
+
 function buildActionItems(
   enrollments: EnrollmentDisplayRecord[],
+  cheerEnrollments: CheerEnrollmentDisplayRecord[],
   classBilling: ClassBillingRecord[],
   cheerBilling: CheerBillingRecord[]
 ) {
-  const readyToPay = enrollments.filter(
-    (enrollment) =>
-      enrollment.status === "approved" && !enrollment.stripeSubscriptionId
-  ).length
+  const readyToPay = countEnrollmentsReadyToPay(enrollments, cheerEnrollments)
   const missingBilling = classBilling.filter(
     (classRecord) =>
       (!classRecord.stripePriceId ||
@@ -2107,7 +2187,7 @@ function buildActionItems(
       label: "Ready to bill",
       value: String(readyToPay),
       detail: readyToPay
-        ? "Approved enrollments need checkout"
+        ? "Approved class or cheer enrollments awaiting checkout"
         : "No approved enrollments waiting for payment",
       tone: readyToPay ? "warning" : "success",
     },
@@ -2250,7 +2330,7 @@ export async function getAdminEnrollmentsData(): Promise<
   }
 }
 
-export async function getClassSessionReviewData(): Promise<ClassSessionDisplayRecord[]> {
+async function getClassSessionReviewData(): Promise<ClassSessionDisplayRecord[]> {
   const [classData, sessionRows, attendanceRows] = await Promise.all([
     fetchClassWorkspaceData(),
     fetchClassSessionRows(),
@@ -2345,7 +2425,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     reportingGeneratedAt: new Date().toISOString(),
     metrics: buildMetrics(parents, enrollments, mrrCents),
     reviewQueue: buildReviewQueueAction(enrollmentStatusRecords),
-    actionItems: buildActionItems(enrollments, classBilling, cheerBilling),
+    actionItems: buildActionItems(enrollments, cheerEnrollments, classBilling, cheerBilling),
     allEnrollments: enrollments,
     cheerEnrollments,
     enrollmentAthletes: buildAdminEnrollmentAthleteOptions(athletes),
@@ -2549,16 +2629,6 @@ async function fetchParentEnrollmentData(userId: string) {
     classNameById,
     cheerTeamNameById,
   }
-}
-
-export async function getParentAthleteEnrollments(
-  userId: string
-): Promise<{
-  athletes: ParentAthleteEnrollment[]
-  classOptions: ClassOption[]
-}> {
-  const { athletes, classOptions } = await fetchParentEnrollmentData(userId)
-  return { athletes, classOptions }
 }
 
 export async function getParentDashboardData(userId: string, todayDateKey: string) {

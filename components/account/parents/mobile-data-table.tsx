@@ -13,6 +13,8 @@ type MobileDataTableProps<TData> = {
   expandedRowId: string | null
   onExpandedRowIdChange: React.Dispatch<React.SetStateAction<string | null>>
   renderExpandedRow?: (row: TData) => React.ReactNode
+  renderBadge?: (row: TData) => React.ReactNode
+  emptyState?: React.ReactNode
 }
 
 function getRecordValue<TData>(row: TData, key: string) {
@@ -76,6 +78,8 @@ export function MobileDataTable<TData>({
   expandedRowId,
   onExpandedRowIdChange,
   renderExpandedRow,
+  renderBadge,
+  emptyState,
 }: MobileDataTableProps<TData>) {
   return (
     <CardContent className="w-full max-h-[min(38rem,65svh)] min-h-0 overflow-y-auto overscroll-contain scrollbar-gutter:stable">
@@ -84,7 +88,8 @@ export function MobileDataTable<TData>({
           rows.map((row) => {
             const rowId = getRowId?.(row.original) ?? row.id
             const isExpanded = expandedRowId === rowId
-            const expandedContent = renderExpandedRow?.(row.original)
+            const expandedContent = isExpanded ? renderExpandedRow?.(row.original) : null
+            const badge = renderBadge?.(row.original)
             const visibleCells = row.getVisibleCells()
             const actionCell = visibleCells.find(
               (cell) => cell.column.id === "actions"
@@ -96,7 +101,7 @@ export function MobileDataTable<TData>({
                 )
             )
             const hasDetailPanel =
-              detailCells.length > 0 || Boolean(expandedContent)
+              detailCells.length > 0 || Boolean(renderExpandedRow)
 
             return (
               <div key={row.id} className="rounded-lg border p-3">
@@ -110,6 +115,7 @@ export function MobileDataTable<TData>({
                         {getMobileRowSubtitle(row.original)}
                       </div>
                     ) : null}
+                    {badge ? <div className="mt-2">{badge}</div> : null}
                   </div>
                   {actionCell ? (
                     <div className="shrink-0">
@@ -151,7 +157,7 @@ export function MobileDataTable<TData>({
                               <div
                                 key={cell.id}
                                 className={
-                                  ["address", "email"].includes(
+                                  ["address", "email", "enrollments", "payment"].includes(
                                     cell.column.id
                                   )
                                     ? "sm:col-span-2"
@@ -185,7 +191,7 @@ export function MobileDataTable<TData>({
           })
         ) : (
           <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-            No results.
+            {emptyState ?? "No results."}
           </div>
         )}
       </div>

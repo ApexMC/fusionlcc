@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation"
 
 import { TryoutRequestForm } from "@/components/cheer/tryout_request_form"
-import { getAccountSession, getParentForUser } from "@/lib/account/auth"
+import { getAccountSession } from "@/lib/account/auth"
 import { getCheerTryoutRequestData } from "@/lib/account/data"
 
 export default async function RequestTryoutPage() {
@@ -11,10 +11,9 @@ export default async function RequestTryoutPage() {
     redirect("/login")
   }
 
-  const [requestData, parent] = await Promise.all([
-    getCheerTryoutRequestData(session.primaryUserId ?? session.userId),
-    getParentForUser(session.primaryUserId ?? session.userId),
-  ])
+  const requestData = await getCheerTryoutRequestData(
+    session.primaryUserId ?? session.userId
+  )
 
   return (
     <div className="flex flex-1 flex-col items-center justify-start bg-zinc-100 font-sans dark:bg-zinc-900">
@@ -28,26 +27,9 @@ export default async function RequestTryoutPage() {
           Cheer contract including all pricing information and terms and 
           conditions will be provided for your review and signature upon approval.
         </p>
-        <p className="mt-4 max-w-2xl text-center leading-7 text-zinc-600 dark:text-zinc-300">
-          
-        </p>
         <TryoutRequestForm
           athletes={requestData.athletes}
           teams={requestData.teams}
-          parent={
-            parent
-              ? {
-                  firstName: parent.first_name ?? null,
-                  lastName: parent.last_name ?? null,
-                  phone: parent.phone ?? null,
-                  email: parent.email ?? null,
-                  address: parent.address ?? null,
-                  city: parent.city ?? null,
-                  state: parent.state ?? null,
-                  zipCode: parent.zip_code ?? null,
-                }
-              : null
-          }
         />
       </main>
     </div>

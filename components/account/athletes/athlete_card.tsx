@@ -4,6 +4,23 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Phone, Shirt, Cake, Pencil} from "lucide-react";
 import { formatPhoneNumber } from "@/functions/shared_functions";
 import ManageAthleteCard from "./manage_athlete";
+import { getDateKey, parseDateKeyParts } from "@/lib/date_keys";
+
+// Birthdays are calendar dates; format them in UTC so no time zone shifts the day.
+function formatBirthday(dob: string) {
+  const parts = parseDateKeyParts(getDateKey(dob));
+
+  if (!parts) {
+    return dob;
+  }
+
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(new Date(Date.UTC(parts.year, parts.month - 1, parts.day)));
+}
 
 type Athlete = {
   athlete_id: number;
@@ -61,7 +78,7 @@ export default function AthleteCardList({ athletes }: { athletes: Athlete[] }) {
                     <div className="flex items-center gap-2">
                     <Cake className="w-4 h-4 text-zinc-500 dark:text-zinc-400 shrink-0" />
                     <span className="text-sm text-zinc-600 dark:text-zinc-400">
-                        {String(athlete.dob)}
+                        {formatBirthday(String(athlete.dob))}
                     </span>
                     </div>
                 )}

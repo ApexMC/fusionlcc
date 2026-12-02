@@ -425,7 +425,7 @@ export async function deleteClassSchedule(
     .from("ClassSchedules")
     .update({
       is_active: false,
-      archived_at: new Date().toLocaleString(),
+      archived_at: new Date().toISOString(),
     })
     .eq("schedule_id", scheduleId)
 

@@ -1,4 +1,4 @@
-export type TeamMember = {
+type TeamMember = {
   slug: string;
   name: string;
   team: string;

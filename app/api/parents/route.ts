@@ -4,7 +4,6 @@ import { getAccountSession, requireAdminSession } from "@/lib/account/auth"
 import { fetchAllRows, isSchemaCompatibilityError } from "@/lib/account/pagination"
 import {
   getEnrollmentPaymentStatus,
-  getParentPaymentStatus,
   isClassPaymentWaiverCheerEnrollment,
   isCurrentParentEnrollment,
   type ParentAthleteSummary,
@@ -16,9 +15,9 @@ import { createAdminClient } from "@/lib/supabase/admin"
 
 type ParentRow = {
   parent_id: string | number
+  user_id?: string | null
   phone?: string | null
   balance?: number | string | null
-  stripe_payment_status?: string
   athletes?: ParentAthleteSummary[]
   [key: string]: unknown
 }
@@ -26,6 +25,7 @@ type ParentRow = {
 type AthleteRow = {
   athlete_id: string | number
   parent_id?: string | number | null
+  user_id?: string | null
   first_name?: string | null
   last_name?: string | null
   dob?: string | null
@@ -53,6 +53,7 @@ type EnrollmentRow = ParentEnrollmentPaymentRow & {
   athlete_id?: string | number | null
   class_id?: string | number | null
   schedule_id?: string | number | null
+  current_period_end?: string | null
   ClassSchedules?: ScheduleRow | ScheduleRow[] | null
 }
 
@@ -61,6 +62,7 @@ type CheerEnrollmentRow = ParentEnrollmentPaymentRow & {
   athlete_id?: string | number | null
   team_id?: string | number | null
   schedule_id?: string | number | null
+  current_period_end?: string | null
 }
 
 type CheerTeamRow = {
@@ -124,7 +126,7 @@ export async function GET() {
   try {
     const [parents, athletes, enrollmentRows, cheerRows, classes, teams, cheerSchedules] = await Promise.all([
       readRows<ParentRow>("Parents", "parent_id", "*"),
-      readRows<AthleteRow>("Athletes", "athlete_id", "athlete_id,parent_id,first_name,last_name,dob,shirt_size"),
+      readRows<AthleteRow>("Athletes", "athlete_id", "athlete_id,parent_id,user_id,first_name,last_name,dob,shirt_size", "athlete_id,parent_id,first_name,last_name,dob,shirt_size"),
       readRows<EnrollmentRow>("Enrollments", "enrollment_id", "*,ClassSchedules(schedule_id,class_id,day_of_week,start_time,end_time,Classes(class_id,class_name,type))", "*"),
       readRows<CheerEnrollmentRow>("CheerEnrollments", "enrollment_id", "*"),
       readRows<ClassRow>("Classes", "class_id", "class_id,class_name,type"),
@@ -138,9 +140,13 @@ export async function GET() {
     const teamsById = new Map(teams.map((team) => [String(team.team_id), team]))
     const schedulesById = new Map(cheerSchedules.map((schedule) => [String(schedule.schedule_id), schedule]))
     const athletesByParent = new Map<string, ParentAthleteSummary[]>()
+    // Older athletes may only carry the family's user ID. Attach them too so
+    // their enrollments are not missing from the payment overview.
+    const parentIdsByUser = new Map(parents.flatMap((parent) =>
+      parent.user_id ? [[parent.user_id, String(parent.parent_id)] as const] : []))
 
     for (const athlete of athletes) {
-      const parentId = stringId(athlete.parent_id)
+      const parentId = stringId(athlete.parent_id) ?? parentIdsByUser.get(athlete.user_id ?? "") ?? null
       if (parentId === null) continue
       const athleteId = String(athlete.athlete_id)
       const cheerEnrollments = (cheerByAthlete.get(athleteId) ?? []).map((enrollment) => {
@@ -154,6 +160,8 @@ export async function GET() {
           scheduleLabel: formatScheduleLabel(schedulesById.get(scheduleId ?? "")),
           status: enrollment.status ?? "unknown",
           paymentStatus: getEnrollmentPaymentStatus(enrollment, "cheer"),
+          subscriptionStatus: enrollment.subscription_status ?? null,
+          currentPeriodEnd: enrollment.current_period_end ?? null,
         }
       })
       const enrollments = (enrollmentsByAthlete.get(athleteId) ?? []).map((enrollment) => {
@@ -169,6 +177,8 @@ export async function GET() {
           scheduleLabel: formatScheduleLabel(schedule),
           status: enrollment.status ?? "unknown",
           paymentStatus: getEnrollmentPaymentStatus(enrollment, "class", cheerEnrollments.some(isClassPaymentWaiverCheerEnrollment)),
+          subscriptionStatus: enrollment.subscription_status ?? null,
+          currentPeriodEnd: enrollment.current_period_end ?? null,
         }
       })
       const summary: ParentAthleteSummary = {
@@ -189,8 +199,7 @@ export async function GET() {
       parent.phone = parent.phone ? formatPhoneNumber(parent.phone) : parent.phone
       parent.balance = typeof parent.balance === "number" ? `$${parent.balance.toFixed(2)}` : parent.balance || "$0.00"
       parent.athletes = (athletesByParent.get(String(parent.parent_id)) ?? [])
-        .sort((a, b) => (a.lastName ?? "").localeCompare(b.lastName ?? ""))
-      parent.stripe_payment_status = getParentPaymentStatus(parent.athletes)
+        .sort((a, b) => (a.firstName ?? "").localeCompare(b.firstName ?? ""))
     }
 
     parents.sort((a, b) => String(a.last_name ?? "").localeCompare(String(b.last_name ?? "")))

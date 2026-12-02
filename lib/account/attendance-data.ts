@@ -15,7 +15,7 @@ type AttendanceRow = { session_id: Id; athlete_id?: Id; enrollment_id?: Id; atte
 type SeasonRow = { season_id: string; name: string; starts_on: string; ends_on: string }
 type ParentRow = { parent_id: Id; user_id?: string; first_name?: string; last_name?: string; email?: string; phone?: string }
 
-export function isAttendanceSchemaMissing(error: unknown) {
+function isAttendanceSchemaMissing(error: unknown) {
   return error instanceof DatabaseReadError && ["42P01", "42703", "PGRST204", "PGRST205"].includes(error.code ?? "")
 }
 

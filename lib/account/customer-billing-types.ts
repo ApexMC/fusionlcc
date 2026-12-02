@@ -17,7 +17,7 @@ export type BillingSubscription = {
   canManage: boolean
 }
 
-export type BillingPaymentMethod = {
+type BillingPaymentMethod = {
   id: string
   label: string
   last4: string | null
@@ -26,13 +26,15 @@ export type BillingPaymentMethod = {
   inUse: boolean
 }
 
+// Stripe invoice-balance signs: negative is available credit; positive is owed.
+export type BillingBalance = { currency: string; amount: number }
+
 export type BillingCustomer = {
   id: string
   label: string
   email: string | null
   methods: BillingPaymentMethod[]
-  // Stripe invoice-balance signs: negative is available credit; positive is owed.
-  balances: { currency: string; amount: number }[]
+  balances: BillingBalance[]
 }
 
 export type BillingCreditTransaction = {

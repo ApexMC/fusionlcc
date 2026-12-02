@@ -22,6 +22,7 @@ import {
 import { Label } from "@/components/ui/label"
 import { useToast } from "@/components/ui/toast"
 import type { Announcement } from "@/lib/announcements"
+import { organizationTimeZone } from "@/lib/date_keys"
 
 const maximumAnnouncementLength = 500
 
@@ -37,6 +38,7 @@ function formatCreatedAt(value: string | null) {
   }
 
   return new Intl.DateTimeFormat("en-US", {
+    timeZone: organizationTimeZone,
     month: "short",
     day: "numeric",
     year: "numeric",

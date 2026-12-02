@@ -24,12 +24,14 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useToast } from "@/components/ui/toast"
 import { SmartSelect } from "@/components/ui/smart-select"
 import { isClassPaymentWaiverCheerEnrollment } from "@/lib/account/parent-enrollments"
+import { organizationTimeZone } from "@/lib/date_keys"
 import type {
   CheerEnrollmentDisplayRecord,
   ClassOption,
@@ -57,10 +59,29 @@ function formatDate(value: string | null) {
   }
 
   return new Intl.DateTimeFormat("en-US", {
+    timeZone: organizationTimeZone,
     month: "short",
     day: "numeric",
     year: "numeric",
   }).format(new Date(value))
+}
+
+function formatCurrentPeriod(start: string | null, end: string | null) {
+  if (!start && !end) {
+    return "Not started"
+  }
+
+  return `${formatDate(start)} to ${formatDate(end)}`
+}
+
+function formatBillingDay(day: number) {
+  const lastTwoDigits = day % 100
+  const suffix =
+    lastTwoDigits >= 11 && lastTwoDigits <= 13
+      ? "th"
+      : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[day % 10] ?? "th"
+
+  return `${day}${suffix} of each month`
 }
 
 function getScheduleOptions(
@@ -114,6 +135,8 @@ export function ParentEnrollments({
   const [resolvedSelectionIds, setResolvedSelectionIds] = React.useState<
     Record<string, boolean>
   >({})
+  const [cancelTarget, setCancelTarget] =
+    React.useState<EnrollmentDisplayRecord | null>(null)
   const router = useRouter()
   const { toast } = useToast()
   const requiredSelectionCount = athletes.reduce(
@@ -201,9 +224,12 @@ export function ParentEnrollments({
           description: result.message,
           variant: "error",
         })
+        setCancelTarget(null)
+        router.refresh()
         return
       }
 
+      setCancelTarget(null)
       toast({
         title: "Request canceled",
         description: result.message,
@@ -284,6 +310,14 @@ export function ParentEnrollments({
             </div>
           </div>
         </div>
+      ) : null}
+      {!athletes.length ? (
+        <Card className="rounded-lg border-dashed bg-white dark:bg-black">
+          <CardContent className="py-8 text-sm text-muted-foreground">
+            Enrollments will appear here after you add an athlete and request
+            a class or cheer tryout.
+          </CardContent>
+        </Card>
       ) : null}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] gap-4">
         {athletes.map((athlete) => (
@@ -407,7 +441,7 @@ export function ParentEnrollments({
                                 variant="destructive"
                                 size="sm"
                                 disabled={Boolean(busyKey)}
-                                onClick={() => cancelRequest(enrollment)}
+                                onClick={() => setCancelTarget(enrollment)}
                               >
                                 <X />
                                 {busyKey ===
@@ -696,15 +730,17 @@ export function ParentEnrollments({
                 <div className="flex justify-between gap-3">
                   <dt className="text-muted-foreground">Current period</dt>
                   <dd className="text-right">
-                    {formatDate(selectedEnrollment.currentPeriodStart)} to{" "}
-                    {formatDate(selectedEnrollment.currentPeriodEnd)}
+                    {formatCurrentPeriod(
+                      selectedEnrollment.currentPeriodStart,
+                      selectedEnrollment.currentPeriodEnd
+                    )}
                   </dd>
                 </div>
                 <div className="flex justify-between gap-3">
                   <dt className="text-muted-foreground">Billing day</dt>
                   <dd>
                     {selectedEnrollment.billingDay
-                      ? `${selectedEnrollment.billingDay} of each month`
+                      ? formatBillingDay(selectedEnrollment.billingDay)
                       : "Not configured"}
                   </dd>
                 </div>
@@ -791,13 +827,56 @@ export function ParentEnrollments({
                 <div className="flex justify-between gap-3">
                   <dt className="text-muted-foreground">Current period</dt>
                   <dd className="text-right">
-                    {formatDate(selectedCheerEnrollment.currentPeriodStart)} to{" "}
-                    {formatDate(selectedCheerEnrollment.currentPeriodEnd)}
+                    {formatCurrentPeriod(
+                      selectedCheerEnrollment.currentPeriodStart,
+                      selectedCheerEnrollment.currentPeriodEnd
+                    )}
                   </dd>
                 </div>
               </dl>
             </>
           ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(cancelTarget)}
+        onOpenChange={(open) => {
+          if (!open && !busyKey) {
+            setCancelTarget(null)
+          }
+        }}
+      >
+        <DialogContent showCloseButton={!busyKey}>
+          <DialogHeader>
+            <DialogTitle>Cancel enrollment request?</DialogTitle>
+            <DialogDescription>
+              {cancelTarget
+                ? `This removes the pending request for ${cancelTarget.athleteName} in ${cancelTarget.className}. You can submit a new request later.`
+                : null}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={Boolean(busyKey)}
+              onClick={() => setCancelTarget(null)}
+            >
+              Keep request
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={Boolean(busyKey) || !cancelTarget}
+              onClick={() => cancelTarget && void cancelRequest(cancelTarget)}
+            >
+              <X />
+              {cancelTarget && busyKey === `cancel-${cancelTarget.enrollmentId}`
+                ? "Canceling"
+                : "Cancel request"}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

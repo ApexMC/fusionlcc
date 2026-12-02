@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 
-export type SmartSelectOption = {
+type SmartSelectOption = {
   value: string | number
   label: string
   disabled?: boolean
@@ -30,7 +30,7 @@ type NativeSelectProps = Omit<
   "children" | "defaultValue" | "multiple" | "onChange" | "size" | "value"
 >
 
-export type SmartSelectProps = NativeSelectProps & {
+type SmartSelectProps = NativeSelectProps & {
   options: readonly SmartSelectOption[]
   value?: string | number
   defaultValue?: string | number

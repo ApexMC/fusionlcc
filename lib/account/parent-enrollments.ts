@@ -7,6 +7,60 @@ export type ParentEnrollmentPaymentRow = {
   fee_subscription_id?: string | null
 }
 
+/** Most to least urgent. The family status is the most urgent enrollment status. */
+export const ENROLLMENT_PAYMENT_STATUSES = [
+  "payment_failed",
+  "ready_to_pay",
+  "not_started",
+  "pending",
+  "paid",
+  "payment_not_required",
+] as const
+
+export type EnrollmentPaymentStatus = (typeof ENROLLMENT_PAYMENT_STATUSES)[number]
+export type ParentPaymentStatus = EnrollmentPaymentStatus | "no_enrollments"
+
+export const enrollmentPaymentStatusDetails: Record<
+  ParentPaymentStatus,
+  { label: string; description: string }
+> = {
+  payment_failed: {
+    label: "Past due",
+    description: "A charge failed or the subscription is past due.",
+  },
+  ready_to_pay: {
+    label: "Awaiting checkout",
+    description: "Approved, but the family has not started payment.",
+  },
+  not_started: {
+    label: "Not billing",
+    description: "Enrolled, but no active subscription is charging for it.",
+  },
+  pending: {
+    label: "Pending approval",
+    description: "Requested and waiting on an admin decision.",
+  },
+  paid: {
+    label: "Paid",
+    description: "The subscription is active and in good standing.",
+  },
+  payment_not_required: {
+    label: "Waived",
+    description: "Class tuition is covered by an active cheer enrollment.",
+  },
+  no_enrollments: {
+    label: "No enrollments",
+    description: "No current class or cheer enrollments.",
+  },
+}
+
+/** Statuses where the family owes money or is enrolled without billing. */
+export const UNPAID_ENROLLMENT_PAYMENT_STATUSES: readonly EnrollmentPaymentStatus[] = [
+  "payment_failed",
+  "ready_to_pay",
+  "not_started",
+]
+
 export type ParentAthleteEnrollment = {
   enrollmentId: string
   scheduleId: string | null
@@ -15,7 +69,9 @@ export type ParentAthleteEnrollment = {
   classType: string | null
   scheduleLabel: string | null
   status: string
-  paymentStatus: string
+  paymentStatus: EnrollmentPaymentStatus
+  subscriptionStatus: string | null
+  currentPeriodEnd: string | null
 }
 
 export type ParentAthleteCheerEnrollment = {
@@ -25,7 +81,9 @@ export type ParentAthleteCheerEnrollment = {
   scheduleId: string | null
   scheduleLabel: string | null
   status: string
-  paymentStatus: string
+  paymentStatus: EnrollmentPaymentStatus
+  subscriptionStatus: string | null
+  currentPeriodEnd: string | null
 }
 
 export type ParentAthleteSummary = {
@@ -54,21 +112,22 @@ export function isCurrentParentEnrollment(enrollment: ParentEnrollmentPaymentRow
   return !["denied", "canceled", "cancelled"].includes(normalizeStatus(enrollment.status))
 }
 
+const failedBillingStatuses = ["payment_failed", "past_due", "unpaid", "incomplete"]
+const activeSubscriptionStatuses = ["active", "trialing"]
+
 export function getEnrollmentPaymentStatus(
   enrollment: ParentEnrollmentPaymentRow,
   kind: "class" | "cheer",
   hasCheerEnrollment = false
-) {
+): EnrollmentPaymentStatus {
   if (kind === "class" && hasCheerEnrollment) {
     return "payment_not_required"
   }
 
-  const billingStatuses = [enrollment.payment_status, enrollment.subscription_status]
-    .map(normalizeStatus)
+  const paymentStatus = normalizeStatus(enrollment.payment_status)
+  const subscriptionStatus = normalizeStatus(enrollment.subscription_status)
 
-  if (billingStatuses.some((status) =>
-    ["payment_failed", "past_due", "unpaid", "incomplete"].includes(status)
-  )) {
+  if ([paymentStatus, subscriptionStatus].some((status) => failedBillingStatuses.includes(status))) {
     return "payment_failed"
   }
 
@@ -80,28 +139,19 @@ export function getEnrollmentPaymentStatus(
     return "ready_to_pay"
   }
 
-  if (billingStatuses.some((status) => ["paid", "active", "trialing"].includes(status))) {
+  // A paid last invoice does not make a paused or expired subscription current,
+  // so the subscription status wins whenever Stripe has reported one.
+  if (subscriptionStatus
+    ? activeSubscriptionStatuses.includes(subscriptionStatus)
+    : paymentStatus === "paid") {
     return "paid"
   }
 
   return normalizeStatus(enrollment.status) === "pending" ? "pending" : "not_started"
 }
 
-export function getParentPaymentStatus(athletes: ParentAthleteSummary[]) {
-  const statuses = athletes.flatMap((athlete) => [
-    ...athlete.enrollments.map((enrollment) => enrollment.paymentStatus),
-    ...athlete.cheerEnrollments.map((enrollment) => enrollment.paymentStatus),
-  ])
-
-  if (!statuses.length) {
-    return "no_enrollments"
-  }
-
-  for (const status of ["payment_failed", "ready_to_pay", "pending", "paid", "not_started"]) {
-    if (statuses.includes(status)) {
-      return status
-    }
-  }
-
-  return "payment_not_required"
+export function getParentPaymentStatus(
+  statuses: readonly EnrollmentPaymentStatus[]
+): ParentPaymentStatus {
+  return ENROLLMENT_PAYMENT_STATUSES.find((status) => statuses.includes(status)) ?? "no_enrollments"
 }

@@ -15,7 +15,7 @@ import {
   normalizeDay,
 } from "@/lib/scheduling"
 
-export type PublicClass = {
+type PublicClass = {
   classId: string
   className: string
   classType: string | null
@@ -40,7 +40,7 @@ export type PublicClassSchedule = {
   timeLabel: string
 }
 
-export type PublicClassSession = CalendarSession
+type PublicClassSession = CalendarSession
 
 export type PublicDeadPeriod = {
   periodId: string
@@ -390,7 +390,7 @@ function buildPublicClass(
   }
 }
 
-export async function getPublicClassData() {
+async function getPublicClassData() {
   const [classRows, scheduleRows] = await Promise.all([
     fetchPublicClassRows(),
     fetchPublicClassScheduleRows(),

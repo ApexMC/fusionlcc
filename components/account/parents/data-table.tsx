@@ -31,11 +31,28 @@ interface DataTableProps<TData, TValue> {
   getRowId?: (row: TData) => string
   getSearchText?: (row: TData) => string
   searchPlaceholder?: string
+  initialSearch?: string
+  onSearchChange?: (value: string) => void
   renderExpandedRow?: (row: TData) => React.ReactNode
+  renderMobileBadge?: (row: TData) => React.ReactNode
+  /** Filters rendered beside the search box. */
+  toolbar?: React.ReactNode
+  /** Content rendered between the title and the search row. */
+  summary?: React.ReactNode
+  /** Size of the unfiltered list when `data` is already narrowed by `toolbar`. */
+  totalCount?: number
+  countNoun?: string
+  emptyState?: React.ReactNode
 }
 
 function normalizeSearchText(value: string) {
   return value.trim().toLowerCase().replace(/_/g, " ")
+}
+
+/** Every whitespace-separated term must appear somewhere in the row's text. */
+export function matchesSearchQuery(searchText: string, query: string) {
+  const text = normalizeSearchText(searchText)
+  return normalizeSearchText(query).split(/\s+/).every((term) => text.includes(term))
 }
 
 export function DataTable<TData, TValue>({
@@ -45,13 +62,23 @@ export function DataTable<TData, TValue>({
   getRowId,
   getSearchText,
   searchPlaceholder,
+  initialSearch,
+  onSearchChange,
   renderExpandedRow,
+  renderMobileBadge,
+  toolbar,
+  summary,
+  totalCount,
+  countNoun = "results",
+  emptyState,
 }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = React.useState<SortingState>([])
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
     []
   )
-  const [globalFilter, setGlobalFilter] = React.useState("")
+  const [globalFilter, setGlobalFilter] = React.useState(
+    getSearchText ? initialSearch ?? "" : ""
+  )
   const [expandedRowId, setExpandedRowId] = React.useState<string | null>(null)
   const table = useReactTable({
     data,
@@ -61,19 +88,9 @@ export function DataTable<TData, TValue>({
     onColumnFiltersChange: setColumnFilters,
     onGlobalFilterChange: setGlobalFilter,
     getFilteredRowModel: getFilteredRowModel(),
-    globalFilterFn: (row, _columnId, filterValue) => {
-      const queryTerms = normalizeSearchText(String(filterValue ?? "")).split(
-        /\s+/
-      )
-
-      if (!getSearchText) {
-        return false
-      }
-
-      const searchText = normalizeSearchText(getSearchText(row.original))
-
-      return queryTerms.every((term) => searchText.includes(term))
-    },
+    globalFilterFn: (row, _columnId, filterValue) =>
+      Boolean(getSearchText) &&
+      matchesSearchQuery(getSearchText!(row.original), String(filterValue ?? "")),
     state: {
       sorting,
       columnFilters,
@@ -100,11 +117,15 @@ export function DataTable<TData, TValue>({
   return (
     <div className="w-full flex flex-col items-start">
       <Card className="w-full bg-white dark:bg-black">
-        <h1 className="px-4 text-2xl font-bold">
-          {title}
-        </h1>
-        <div className="mb-3 flex px-4 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="flex items-start justify-between gap-3 px-4">
+          <h1 className="text-2xl font-bold">
+            {title}
+          </h1>
+          <AddParentCard />
+        </div>
+        {summary ? <div className="px-4">{summary}</div> : null}
+        <div className="mb-3 flex flex-col gap-3 px-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <Input
               type="search"
               aria-label={
@@ -122,21 +143,20 @@ export function DataTable<TData, TValue>({
               onChange={(event) => {
                 if (isUnifiedSearch) {
                   setGlobalFilter(event.target.value)
+                  onSearchChange?.(event.target.value)
                   return
                 }
 
                 lastNameColumn?.setFilterValue(event.target.value)
               }}
-              className="sm:max-w-sm"
+              className="sm:w-64"
             />
-            {table.getRowModel().rows?.length ? (
-              <p className="text-sm text-muted-foreground">
-                {table.getFilteredRowModel().rows.length} of{" "}
-                {table.getCoreRowModel().rows.length} results
-              </p>
-            ) : null}
+            {toolbar}
           </div>
-          <AddParentCard />
+          <p className="text-sm text-muted-foreground" aria-live="polite">
+            {table.getFilteredRowModel().rows.length.toLocaleString()} of{" "}
+            {(totalCount ?? table.getCoreRowModel().rows.length).toLocaleString()} {countNoun}
+          </p>
         </div>
         <div className="md:hidden">
           <MobileDataTable
@@ -145,11 +165,13 @@ export function DataTable<TData, TValue>({
             expandedRowId={expandedRowId}
             onExpandedRowIdChange={setExpandedRowId}
             renderExpandedRow={renderExpandedRow}
+            renderBadge={renderMobileBadge}
+            emptyState={emptyState}
           />
         </div>
-        <div className="hidden max-h-125 overflow-y-auto rounded-md border md:block">
+        <div className="mx-4 hidden max-h-[min(40rem,70svh)] overflow-y-auto rounded-md border md:block">
           <Table>
-            <TableHeader>
+            <TableHeader className="sticky top-0 z-10 bg-background">
               {table.getHeaderGroups().map((headerGroup) => (
                 <TableRow key={headerGroup.id}>
                   {headerGroup.headers.map((header) => {
@@ -172,7 +194,7 @@ export function DataTable<TData, TValue>({
                 table.getRowModel().rows.map((row) => {
                   const rowId = getRowId?.(row.original) ?? row.id
                   const isExpanded = expandedRowId === rowId
-                  const expandedContent = renderExpandedRow?.(row.original)
+                  const expandedContent = isExpanded ? renderExpandedRow?.(row.original) : null
 
                   return (
                     <React.Fragment key={row.id}>
@@ -216,7 +238,7 @@ export function DataTable<TData, TValue>({
               ) : (
                 <TableRow>
                   <TableCell colSpan={columns.length} className="h-24 text-center">
-                    No results.
+                    {emptyState ?? "No results."}
                   </TableCell>
                 </TableRow>
               )}

@@ -39,6 +39,7 @@ import {
   dateKeyToLocalDate,
   getDateKey,
   getDateKeyInTimeZone as getLocalDateKey,
+  organizationTimeZone,
   shiftDateKey,
 } from "@/lib/date_keys"
 import { normalizeLocalTime } from "@/lib/local_time"
@@ -114,6 +115,7 @@ function formatDateTime(value: string | null) {
   }
 
   return new Intl.DateTimeFormat("en-US", {
+    timeZone: organizationTimeZone,
     month: "short",
     day: "numeric",
     hour: "numeric",

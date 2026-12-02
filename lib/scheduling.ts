@@ -1,4 +1,4 @@
-export const weekdays = [
+const weekdays = [
   "monday",
   "tuesday",
   "wednesday",
@@ -8,7 +8,7 @@ export const weekdays = [
   "sunday",
 ] as const
 
-export type Weekday = (typeof weekdays)[number]
+type Weekday = (typeof weekdays)[number]
 
 export const weekdayOptions = weekdays.map((value) => ({
   value,

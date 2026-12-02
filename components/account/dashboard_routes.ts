@@ -14,7 +14,7 @@ import type { DashboardNavItem } from "@/components/account/dashboard_navigation
 export const adminDashboardRoutes = {
   customers: {
     title: "Customers",
-    description: "Search parent accounts and review attached athletes.",
+    description: "See who is paid up, who owes, and every family's enrollments.",
     href: "/account/admin/customers",
     icon: UserRound,
   },

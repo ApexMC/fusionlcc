@@ -1,12 +1,14 @@
 import "server-only"
 
+import { cache } from "react"
+
 import createClient from "@/lib/supabase/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import type { ParentRecord } from "@/lib/account/types"
 
-export type MembershipRole = "owner" | "admin" | "coach" | "parent" | string
+type MembershipRole = "owner" | "admin" | "coach" | "parent" | string
 
-export type AccountSession = {
+type AccountSession = {
   userId: string
   /** The family owner; userId always remains the person who signed in. */
   primaryUserId?: string
@@ -17,7 +19,9 @@ export type AccountSession = {
   isParent: boolean
 }
 
-export async function getAccountSession(): Promise<AccountSession | null> {
+// Memoized per request: pages, helpers, and data loaders all ask for the
+// session, and each lookup otherwise repeats the claims and membership reads.
+export const getAccountSession = cache(async (): Promise<AccountSession | null> => {
   const supabase = await createClient()
   const { data: claims, error } = await supabase.auth.getClaims()
 
@@ -67,7 +71,7 @@ export async function getAccountSession(): Promise<AccountSession | null> {
     isCoach: roles.includes("coach"),
     isParent: roles.includes("parent"),
   }
-}
+})
 
 export function requirePrimaryParentSession(session: AccountSession | null) {
   if (!session?.isParent || (session.primaryUserId && session.primaryUserId !== session.userId)) {

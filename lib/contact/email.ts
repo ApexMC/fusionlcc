@@ -10,6 +10,31 @@ type ContactEmailInput = {
   bcc?: string | string[] | null
 }
 
+type FamilyContact = {
+  first_name?: string | null
+  last_name?: string | null
+  phone?: string | null
+  email?: string | null
+  address?: string | null
+  city?: string | null
+  state?: string | null
+  zip_code?: string | null
+}
+
+/** Contact lines for staff notifications, built from the family's saved profile. */
+export function formatFamilyContactLines(parent: FamilyContact | null | undefined) {
+  const location = [parent?.city, [parent?.state, parent?.zip_code].filter(Boolean).join(" ")]
+    .filter(Boolean)
+    .join(", ")
+
+  return [
+    `Parent Name: ${[parent?.first_name, parent?.last_name].filter(Boolean).join(" ") || "Not provided"}`,
+    `Address: ${[parent?.address, location].filter(Boolean).join(", ") || "Not provided"}`,
+    `Phone Number: ${parent?.phone || "Not provided"}`,
+    `Email: ${parent?.email || "Not provided"}`,
+  ]
+}
+
 function compactRecipients(value: string | string[] | null | undefined) {
   return Array.isArray(value)
     ? value.map((item) => item.trim()).filter(Boolean)
@@ -24,8 +49,8 @@ export async function sendContactEmail({
   bcc,
 }: ContactEmailInput) {
   const primaryRecipient =
-    compactRecipients(to) ??
-    process.env.CONTACT_TO_EMAIL?.trim() ??
+    compactRecipients(to) ||
+    process.env.CONTACT_TO_EMAIL?.trim() ||
     process.env.CONTACT_FROM_EMAIL?.trim()
   const blindCopyRecipients = compactRecipients(bcc)
 

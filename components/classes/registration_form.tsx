@@ -10,18 +10,6 @@ import { BLOCKED_ENROLLMENT_MESSAGE } from "@/lib/enrollments";
 
 const ADD_ATHLETE_VALUE = "__add_athlete__";
 
-type Parent = {
-  parent_id: string | number;
-  first_name?: string | null;
-  last_name?: string | null;
-  phone?: string | null;
-  email?: string | null;
-  address?: string | null;
-  city?: string | null;
-  state?: string | null;
-  zip_code?: string | null;
-}
-
 type ScheduleOption = {
   scheduleId: string;
   classId: string | null;
@@ -39,10 +27,8 @@ export default function RegistrationForm({
   classes,
   blockedEnrollmentAthleteIds,
   athletes,
-  parent,
 }: {
   athletes: Array<{ athlete_id: string; first_name: string; last_name: string }>;
-  parent: Parent | null;
   classId?: string;
   classes: ClassOption[];
   blockedEnrollmentAthleteIds: string[];
@@ -127,8 +113,6 @@ export default function RegistrationForm({
         throw new Error("Please choose an athlete, class, and class time.");
       }
 
-      const selectedAthleteName = `${selectedAthlete.first_name} ${selectedAthlete.last_name}`;
-
       const enrollmentResult = await requestEnrollment({
         athleteId: String(selectedAthlete.athlete_id),
         classId: selectedClass.classId,
@@ -138,31 +122,6 @@ export default function RegistrationForm({
       if (!enrollmentResult.ok) {
         throw new Error(enrollmentResult.message);
       }
-
-      // Send confirmation email
-      const emailPayload = {
-        email: parent?.email || "",
-        subject: `LCC New Athlete Registration: ${selectedAthleteName}`,
-        message: [
-          `Parent Name: ${parent?.first_name} ${parent?.last_name}`,
-          `Athlete Name: ${selectedAthleteName}`,
-          `Requested Class: ${selectedClass.className}`,
-          `Selected Time: ${selectedSchedule.scheduleLabel}`,
-          ``,
-          `Address: ${parent?.address}, ${parent?.city}, ${parent?.state} ${parent?.zip_code}`,
-          `Phone Number: ${parent?.phone}`,
-          `Email: ${parent?.email}`,
-        ].join("\n"),
-      };
-
-      const res = await fetch("/api/contact", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(emailPayload),
-      });
-
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.error || "Failed to send email.");
 
       setStatus("success");
       setMessage("Thanks! Your registration has been submitted.");

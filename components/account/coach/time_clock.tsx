@@ -50,7 +50,7 @@ function TimeClockEntryMobileRow({
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="font-medium">
-            {formatDate(entry.workDate ?? entry.clockInAt)}
+            {formatDate(entry.clockInAt || entry.workDate)}
           </div>
           <div className="text-sm text-muted-foreground">
             {formatTime(entry.clockInAt)} -{" "}
@@ -245,7 +245,7 @@ export function CoachTimeClock({
                       return (
                         <TableRow key={entry.entryId}>
                           <TableCell>
-                            {formatDate(entry.workDate ?? entry.clockInAt)}
+                            {formatDate(entry.clockInAt || entry.workDate)}
                           </TableCell>
                           <TableCell>{formatTime(entry.clockInAt)}</TableCell>
                           <TableCell>
