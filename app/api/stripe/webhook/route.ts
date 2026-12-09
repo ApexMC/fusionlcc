@@ -132,9 +132,16 @@ async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
 }
 
 async function handleSubscriptionEvent(
-  subscription: Stripe.Subscription,
+  eventSubscription: Stripe.Subscription,
   type: Stripe.Event.Type
 ) {
+  // Stripe does not deliver events in order, so the event's snapshot can be
+  // older than the subscription's current state. Read the latest version so a
+  // late event cannot roll an enrollment back (for example, canceled to active).
+  // Canceled subscriptions can still be retrieved.
+  const subscription = await getStripe().subscriptions.retrieve(
+    eventSubscription.id
+  )
   const cheerEnrollmentId =
     subscription.metadata?.cheer_enrollment_id ??
     (await findCheerEnrollmentIdBySubscription(subscription.id))
