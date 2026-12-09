@@ -18,7 +18,8 @@ export default async function createClient() {
               cookieStore.set(name, value, options)
             );
           } catch {
-            // Ignore
+            // Server Components cannot set cookies. proxy.ts refreshes the
+            // session and saves the cookies before the page renders.
           }
         },
       },
