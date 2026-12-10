@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 export type ActivityEntityType =
   | "enrollment"
   | "cheer_enrollment"
+  | "cheer_contract"
   | "class_schedule"
   | "cheer_schedule"
   | "session"

@@ -46,6 +46,7 @@ import { getParentDashboardData } from "@/lib/account/data"
 import { buildEnrollmentAttentionItems } from "@/lib/account/parent-attention"
 import { familyAccessLevelDetails } from "@/lib/account/family-access"
 import type { ParentAthleteEnrollment, ParentRecord } from "@/lib/account/types"
+import { getFamilyContract } from "@/lib/cheer/contracts"
 import { getDateKeyInTimeZone } from "@/lib/date_keys"
 import { createAdminClient } from "@/lib/supabase/admin"
 
@@ -269,7 +270,16 @@ export async function ParentDashboard({
   }))
   const parentEnrollments = getParentEnrollments(parentEnrollmentData.athletes)
   const parentAddress = formatParentAddress(parent)
-  const attentionItems = buildEnrollmentAttentionItems(parentEnrollmentData.athletes)
+  const contract = await getFamilyContract(
+    parentEnrollmentData.athletes.flatMap((athlete) => athlete.cheerEnrollments)
+  ).catch((error) => {
+    console.error("The cheer contract could not be loaded", error)
+    return null
+  })
+  const attentionItems = buildEnrollmentAttentionItems(
+    parentEnrollmentData.athletes,
+    new Set(Object.keys(contract?.signatures ?? {}))
+  )
 
   return (
     <AccountDashboardFrame>
@@ -391,6 +401,7 @@ export async function ParentDashboard({
           <ParentEnrollments
             athletes={parentEnrollmentData.athletes}
             classOptions={parentEnrollmentData.classOptions}
+            contract={contract}
             canPay={canPay}
             canManage={canManage}
           />

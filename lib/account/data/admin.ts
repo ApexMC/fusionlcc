@@ -152,6 +152,23 @@ export async function getAdminEnrollmentsData(): Promise<
   }
 }
 
+/** Every cheer enrollment with its athlete, family, and team names. */
+export async function getAdminCheerEnrollments() {
+  const [parents, athletes, cheerData] = await Promise.all([
+    fetchParents(),
+    fetchAthletes(),
+    fetchCheerWorkspaceData(),
+  ])
+
+  return buildCheerEnrollments(
+    cheerData.cheerEnrollmentRows,
+    athletes,
+    new Map(parents.map((parent) => [String(parent.parent_id), parent])),
+    cheerData.cheerTeamNameById,
+    cheerData.cheerSchedules
+  )
+}
+
 export async function getClassSessionReviewData(): Promise<ClassSessionDisplayRecord[]> {
   const [classData, sessionRows, attendanceRows] = await Promise.all([
     fetchClassWorkspaceData(),

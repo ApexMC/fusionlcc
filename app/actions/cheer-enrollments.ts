@@ -15,6 +15,7 @@ import { getStripe, getSubscriptionPeriod } from "@/lib/stripe/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getAccountUrl } from "@/lib/site_url"
 import { logAdminResult } from "@/lib/account/activity-log"
+import { recordContractSignature, type SignContractResult } from "@/lib/cheer/contracts"
 
 type ActionResult = {
   ok: boolean
@@ -53,6 +54,8 @@ type ReassignmentCheerEnrollmentRecord = {
   tuition_subscription_id?: string | null
   fee_subscription_id?: string | null
 }
+
+const versionIdPattern = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 function isAdminEnrollmentStatus(
   value: string
@@ -396,6 +399,7 @@ async function sendCheerApprovalEmail(
 function revalidateEnrollmentPages() {
   revalidatePath("/account")
   revalidatePath("/account/admin/enrollments")
+  revalidatePath("/account/admin/contract")
   revalidatePath("/competitive-cheer/request-tryout")
 }
 
@@ -601,10 +605,13 @@ async function sendCheerTryoutNotification({
 export async function signCheerContract({
   enrollmentId,
   signature,
+  versionId,
 }: {
   enrollmentId: string
   signature: string
-}): Promise<ActionResult> {
+  /** The contract version shown to the family; null for the built-in text. */
+  versionId: string | null
+}): Promise<ActionResult & { outdated?: boolean }> {
   const session = await getAccountSession()
 
   if (!session?.userId) {
@@ -616,6 +623,10 @@ export async function signCheerContract({
 
   if (!hasFamilyPermission(session, "manage")) {
     return { ok: false, message: familyPermissionMessages.manage }
+  }
+
+  if (versionId !== null && !versionIdPattern.test(versionId)) {
+    return { ok: false, message: "Refresh the page to load the cheer contract, then sign it." }
   }
 
   const normalizedEnrollmentId = enrollmentId.trim()
@@ -736,17 +747,32 @@ export async function signCheerContract({
     }
   }
 
-  const { data: updatedEnrollment, error: updateError } = await supabase
-    .from("CheerEnrollments")
-    .update({ contract_signed: true })
-    .eq("enrollment_id", normalizedEnrollmentId)
-    .select("enrollment_id")
-    .maybeSingle()
+  let result: SignContractResult
 
-  if (updateError || !updatedEnrollment) {
+  try {
+    result = await recordContractSignature({
+      enrollmentId: normalizedEnrollmentId,
+      versionId,
+      signerUserId: session.userId,
+      signerName: normalizedSignature,
+    })
+  } catch (error) {
+    console.error("Cheer contract signature could not be saved", error)
+    return { ok: false, message: "Your signature could not be saved. Please try again." }
+  }
+
+  if (result === "outdated") {
     return {
       ok: false,
-      message: updateError?.message ?? "Cheer enrollment was not found.",
+      outdated: true,
+      message: "The contract was just updated. Review the new version, then sign it.",
+    }
+  }
+
+  if (result === "unavailable") {
+    return {
+      ok: false,
+      message: "The cheer contract can be signed after enrollment approval.",
     }
   }
 
@@ -754,7 +780,9 @@ export async function signCheerContract({
 
   return {
     ok: true,
-    message: "Cheer contract signed. You can now continue to payment.",
+    message: status === "approved"
+      ? "Cheer contract signed. You can now continue to payment."
+      : "Cheer contract signed. Thank you!",
   }
 }
 

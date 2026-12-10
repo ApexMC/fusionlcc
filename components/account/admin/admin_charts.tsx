@@ -8,10 +8,9 @@ import {
   UsersRound,
 } from "lucide-react"
 import {
-  Area,
-  AreaChart,
   Bar,
   BarChart,
+  BarStack,
   CartesianGrid,
   Label,
   Pie,
@@ -218,37 +217,11 @@ export function AdminCharts({
               config={enrollmentConfig}
               className="h-[300px] min-h-[300px] min-w-0 w-full"
             >
-              <AreaChart
+              <BarChart
                 accessibilityLayer
                 data={filteredTrend}
                 margin={{ left: 8, right: 8, top: 8 }}
               >
-                <defs>
-                  <linearGradient id="fillClasses" x1="0" y1="0" x2="0" y2="1">
-                    <stop
-                      offset="5%"
-                      stopColor="var(--color-classes)"
-                      stopOpacity={0.8}
-                    />
-                    <stop
-                      offset="95%"
-                      stopColor="var(--color-classes)"
-                      stopOpacity={0.08}
-                    />
-                  </linearGradient>
-                  <linearGradient id="fillCheer" x1="0" y1="0" x2="0" y2="1">
-                    <stop
-                      offset="5%"
-                      stopColor="var(--color-cheer)"
-                      stopOpacity={0.8}
-                    />
-                    <stop
-                      offset="95%"
-                      stopColor="var(--color-cheer)"
-                      stopOpacity={0.08}
-                    />
-                  </linearGradient>
-                </defs>
                 <CartesianGrid vertical={false} />
                 <XAxis
                   dataKey="date"
@@ -259,34 +232,30 @@ export function AdminCharts({
                   tickFormatter={(value) => formatDate(String(value))}
                 />
                 <ChartTooltip
-                  cursor={false}
+                  cursor={{ fill: "var(--muted)", opacity: 0.5 }}
                   content={
                     <ChartTooltipContent
-                      indicator="line"
+                      indicator="dot"
                       labelFormatter={(value) =>
                         formatDate(String(value), true)
                       }
                     />
                   }
                 />
-                <Area
-                  dataKey="classes"
-                  type="monotone"
-                  fill="url(#fillClasses)"
-                  stroke="var(--color-classes)"
-                  strokeWidth={2}
-                  stackId="enrollments"
-                />
-                <Area
-                  dataKey="cheer"
-                  type="monotone"
-                  fill="url(#fillCheer)"
-                  stroke="var(--color-cheer)"
-                  strokeWidth={2}
-                  stackId="enrollments"
-                />
+                <BarStack radius={[4, 4, 0, 0]}>
+                  <Bar
+                    dataKey="classes"
+                    fill="var(--color-classes)"
+                    maxBarSize={28}
+                  />
+                  <Bar
+                    dataKey="cheer"
+                    fill="var(--color-cheer)"
+                    maxBarSize={28}
+                  />
+                </BarStack>
                 <ChartLegend content={<ChartLegendContent />} />
-              </AreaChart>
+              </BarChart>
             </ChartContainer>
           ) : (
             <EmptyChart label="Enrollment activity will appear after requests have been created." />

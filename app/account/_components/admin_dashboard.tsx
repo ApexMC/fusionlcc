@@ -30,6 +30,7 @@ const adminDashboardSections = [
     href: "/account/admin/billing",
     icon: CreditCard,
   },
+  adminDashboardRoutes.contract,
   adminDashboardRoutes.schedules,
   adminDashboardRoutes.sessions,
   adminDashboardRoutes.timeClock,
@@ -55,6 +56,12 @@ function getAdminDashboardLinks({ counts }: AdminHomeData): DashboardNavItem[] {
           ...section,
           badge: countLabel(counts.billingSetupGaps, "setup gap"),
           tone: counts.billingSetupGaps ? "warning" : "success",
+        }
+      case adminDashboardRoutes.contract.href:
+        return {
+          ...section,
+          badge: countLabel(counts.unsignedContracts, "unsigned contract"),
+          tone: counts.unsignedContracts ? "warning" : "success",
         }
       case adminDashboardRoutes.schedules.href:
         return {

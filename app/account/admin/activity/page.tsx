@@ -16,6 +16,7 @@ const entityFilters: { value: ActivityEntityType | "all"; label: string }[] = [
   { value: "all", label: "Everything" },
   { value: "enrollment", label: "Class enrollments" },
   { value: "cheer_enrollment", label: "Cheer enrollments" },
+  { value: "cheer_contract", label: "Cheer contract" },
   { value: "parent", label: "Families" },
   { value: "billing", label: "Billing" },
   { value: "message", label: "Messages" },
@@ -44,6 +45,7 @@ function formatWhen(value: string) {
 function entityHref(entityType: string, entityId: string | null) {
   if (!entityId) return null
   if (entityType === "parent") return `/account/admin/customers/${encodeURIComponent(entityId)}`
+  if (entityType === "cheer_contract") return `/account/admin/contract?version=${encodeURIComponent(entityId)}`
   if (entityType === "session" || entityType === "attendance") return `/account/admin/sessions?kind=class&session=${encodeURIComponent(entityId)}`
   return null
 }

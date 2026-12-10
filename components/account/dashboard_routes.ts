@@ -3,6 +3,7 @@ import {
   CalendarDays,
   ClipboardCheck,
   Clock,
+  FileSignature,
   History,
   Megaphone,
   UserRoundCog,
@@ -36,6 +37,12 @@ export const adminDashboardRoutes = {
     description: "Approve, deny, and manage athlete enrollment requests.",
     href: "/account/admin/enrollments",
     icon: Users,
+  },
+  contract: {
+    title: "Cheer Contract",
+    description: "View and edit the season contract, and see which families have signed it.",
+    href: "/account/admin/contract",
+    icon: FileSignature,
   },
   schedules: {
     title: "Schedules",

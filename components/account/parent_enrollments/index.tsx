@@ -18,6 +18,7 @@ import type {
   EnrollmentDisplayRecord,
   ParentAthleteEnrollment,
 } from "@/lib/account/types"
+import type { FamilyContract } from "@/lib/cheer/contracts"
 
 import { CheerEnrollmentItem } from "./cheer_enrollment_item"
 import { ClassEnrollmentItem } from "./class_enrollment_item"
@@ -36,11 +37,14 @@ import {
 export function ParentEnrollments({
   athletes,
   classOptions,
+  contract,
   canPay = true,
   canManage = true,
 }: {
   athletes: ParentAthleteEnrollment[]
   classOptions: ClassOption[]
+  /** Null when no cheer enrollment needs it, or it could not be loaded. */
+  contract: FamilyContract | null
   /** False for view-only authorized accounts. */
   canPay?: boolean
   /** False for authorized accounts without full access. */
@@ -53,7 +57,9 @@ export function ParentEnrollments({
     React.useState<CheerEnrollmentDisplayRecord | null>(null)
   const [selectedContractEnrollment, setSelectedContractEnrollment] =
     React.useState<CheerEnrollmentDisplayRecord | null>(null)
-  const [signedContractIds, setSignedContractIds] = React.useState<Record<string, boolean>>({})
+  // Enrollments signed on this page, with the contract version that was signed.
+  const [signedContractVersions, setSignedContractVersions] =
+    React.useState<Record<string, string | null>>({})
   const [scheduleSelections, setScheduleSelections] = React.useState<Record<string, string>>({})
   const [resolvedSelectionIds, setResolvedSelectionIds] = React.useState<Record<string, boolean>>({})
   const [cancelTarget, setCancelTarget] = React.useState<EnrollmentDisplayRecord | null>(null)
@@ -70,7 +76,9 @@ export function ParentEnrollments({
     0
   )
   const isContractSigned = (enrollment: CheerEnrollmentDisplayRecord) =>
-    enrollment.contractSigned || Boolean(signedContractIds[enrollment.enrollmentId])
+    enrollment.contractSigned ||
+    (contract !== null &&
+      signedContractVersions[enrollment.enrollmentId] === contract.current.versionId)
   const contractEnrollment = selectedContractEnrollment
     ? { ...selectedContractEnrollment, contractSigned: isContractSigned(selectedContractEnrollment) }
     : null
@@ -292,14 +300,15 @@ export function ParentEnrollments({
       {contractEnrollment ? (
         <CheerContractDialog
           enrollment={contractEnrollment}
+          contract={contract}
           open
           onOpenChange={(open) => {
             if (!open) {
               setSelectedContractEnrollment(null)
             }
           }}
-          onSigned={(enrollmentId) => {
-            setSignedContractIds((current) => ({ ...current, [enrollmentId]: true }))
+          onSigned={(enrollmentId, versionId) => {
+            setSignedContractVersions((current) => ({ ...current, [enrollmentId]: versionId }))
             router.refresh()
           }}
         />

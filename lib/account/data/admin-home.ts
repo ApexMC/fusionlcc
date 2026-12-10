@@ -53,6 +53,8 @@ export type AdminHomeData = {
     totalEnrollments: number
     readyToBill: number
     billingSetupGaps: number
+    /** Approved or active cheer enrollments without a current signature. */
+    unsignedContracts: number
     activeSchedules: number
     totalSchedules: number
     unfilledAttendanceSessions: number
@@ -313,6 +315,7 @@ export async function getAdminHomeData(todayDateKey: string): Promise<AdminHomeD
       totalEnrollments: totalClass + totalCheer,
       readyToBill: countEnrollmentsReadyToPay(enrollments, cheerEnrollments),
       billingSetupGaps,
+      unsignedContracts: cheerEnrollments.filter((enrollment) => !enrollment.contractSigned).length,
       activeSchedules:
         currentClassSchedules.filter((schedule) => schedule.isActive).length +
         cheerSchedules.filter((schedule) => schedule.isActive).length,

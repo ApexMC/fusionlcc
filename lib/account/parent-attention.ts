@@ -21,8 +21,15 @@ function hasSubscription(status: string | null) {
   return ["active", "trialing", "past_due", "unpaid", "incomplete"].includes(status?.trim().toLowerCase() ?? "")
 }
 
-/** Enrollment tasks a family can act on now, most urgent first. */
-export function buildEnrollmentAttentionItems(athletes: ParentAthleteEnrollment[]): AttentionItem[] {
+/**
+ * Enrollment tasks a family can act on now, most urgent first.
+ * `previouslySigned` holds the cheer enrollments that signed an earlier
+ * version of the contract.
+ */
+export function buildEnrollmentAttentionItems(
+  athletes: ParentAthleteEnrollment[],
+  previouslySigned: ReadonlySet<string> = new Set()
+): AttentionItem[] {
   const items: AttentionItem[] = []
 
   for (const athlete of athletes) {
@@ -69,17 +76,24 @@ export function buildEnrollmentAttentionItems(athletes: ParentAthleteEnrollment[
         })
         continue
       }
-      if (status !== "approved") continue
+      if (status !== "approved" && status !== "active") continue
       if (!enrollment.contractSigned) {
+        const updated = previouslySigned.has(enrollment.enrollmentId)
         items.push({
           id: `contract:${enrollment.enrollmentId}`,
           tone: "warning",
-          title: `Sign the cheer contract for ${athlete.athleteName}`,
-          detail: `${enrollment.teamName} was approved. Review and sign the contract to continue.`,
+          title: updated
+            ? `Sign the updated cheer contract for ${athlete.athleteName}`
+            : `Sign the cheer contract for ${athlete.athleteName}`,
+          detail: updated
+            ? `The contract changed since you signed it for ${enrollment.teamName}. Review and sign the new version.`
+            : status === "approved"
+              ? `${enrollment.teamName} was approved. Review and sign the contract to continue.`
+              : `${enrollment.teamName} still needs a signed contract. Review and sign it.`,
           href: "#enrollments",
           actionLabel: "Review contract",
         })
-      } else if (!enrollment.tuitionSubscriptionId && !enrollment.feeSubscriptionId && !hasSubscription(enrollment.subscriptionStatus)) {
+      } else if (status === "approved" && !enrollment.tuitionSubscriptionId && !enrollment.feeSubscriptionId && !hasSubscription(enrollment.subscriptionStatus)) {
         items.push({
           id: `cheer-pay:${enrollment.enrollmentId}`,
           tone: "warning",
