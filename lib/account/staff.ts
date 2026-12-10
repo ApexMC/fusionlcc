@@ -9,7 +9,12 @@ export type CoachAccount = {
   name: string
   email: string | null
   phone: string | null
+  /** Can be archived, restored, or (once archived) deleted by this admin. */
   canDelete: boolean
+  /** Banned in Auth: cannot sign in, keeps history. */
+  archived: boolean
+  /** Invited but has not signed in yet. */
+  invitePending: boolean
 }
 
 function metadataText(metadata: Record<string, unknown>, key: string) {
@@ -51,6 +56,8 @@ export async function getCoachAccounts(): Promise<CoachAccount[]> {
           email: null,
           phone: null,
           canDelete,
+          archived: true,
+          invitePending: false,
         }
       }
 
@@ -75,11 +82,15 @@ export async function getCoachAccounts(): Promise<CoachAccount[]> {
         email: user.email ?? null,
         phone: metadataText(metadata, "phone") || user.phone || null,
         canDelete,
+        archived: Boolean(user.banned_until && Date.parse(user.banned_until) > Date.now()),
+        invitePending: !user.last_sign_in_at,
       }
     })
   )
 
   return accounts.sort((first, second) =>
-    first.name.localeCompare(second.name) || first.userId.localeCompare(second.userId)
+    Number(first.archived) - Number(second.archived) ||
+    first.name.localeCompare(second.name) ||
+    first.userId.localeCompare(second.userId)
   )
 }

@@ -4,7 +4,7 @@ import { getAccountSession, requireAdminSession, requireStaffSession } from "@/l
 import { DatabaseReadError, fetchAllRows } from "@/lib/account/pagination"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getDateKey, getDateKeyInTimeZone, parseDateKeyParts } from "@/lib/date_keys"
-import { buildAttendanceEvents, type AttendanceAthlete, type AttendanceEnrollment, type AttendanceSeason, type AttendanceSession, type AthleteAttendanceData, type CheerAttendanceData, type SavedAttendance } from "@/lib/account/attendance"
+import { absenceLimits, buildAttendanceEvents, categoryLabels, selectAttendanceSeason, summarizeAthleteAttendance, type AthleteAttendanceSummary, type AttendanceAthlete, type AttendanceEnrollment, type AttendanceSeason, type AttendanceSession, type AthleteAttendanceData, type CheerAttendanceData, type SavedAttendance } from "@/lib/account/attendance"
 
 type Id = string | number
 type AthleteRow = { athlete_id: Id; first_name?: string; last_name?: string; created_at?: string; parent_id?: Id; user_id?: string }
@@ -19,17 +19,28 @@ function isAttendanceSchemaMissing(error: unknown) {
   return error instanceof DatabaseReadError && ["42P01", "42703", "PGRST204", "PGRST205"].includes(error.code ?? "")
 }
 
-async function readRows<T>(table: string, columns: string, keys: string[]) {
+/** The filter methods a scoped read may use; each returns the same query. */
+type FilterableQuery = {
+  eq(column: string, value: string): FilterableQuery
+  in(column: string, values: string[]): FilterableQuery
+  or(filters: string): FilterableQuery
+  gte(column: string, value: string): FilterableQuery
+  lte(column: string, value: string): FilterableQuery
+}
+type QueryScope = (query: FilterableQuery) => FilterableQuery
+
+async function readRows<T>(table: string, columns: string, keys: string[], scope?: QueryScope) {
   const db = createAdminClient()
   return fetchAllRows<T>((from, to) => {
     let query = db.from(table).select(columns, { count: from === 0 ? "exact" : undefined })
+    if (scope) query = scope(query as unknown as FilterableQuery) as unknown as typeof query
     for (const key of keys) query = query.order(key, { ascending: true })
     return query.range(from, to)
   })
 }
 
-async function optionalRows<T>(table: string, columns: string, keys: string[]) {
-  try { return { rows: await readRows<T>(table, columns, keys), ready: true } }
+async function optionalRows<T>(table: string, columns: string, keys: string[], scope?: QueryScope) {
+  try { return { rows: await readRows<T>(table, columns, keys, scope), ready: true } }
   catch (error) {
     if (!isAttendanceSchemaMissing(error)) throw error
     return { rows: [] as T[], ready: false }
@@ -144,4 +155,128 @@ export async function getAthleteAttendanceData({ includeReviewers = false } = {}
       ...(!seasonRows.ready || !cheer.ready ? ["Attendance setup is incomplete. Apply migrations/20261018_athlete_attendance.sql to enable seasons and cheer attendance."] : []),
       ...(!attendance.ready ? ["Class attendance is unavailable. Apply migrations/20261018_athlete_attendance.sql before using gymnastics totals."] : []),
     ] }
+}
+
+export type FamilyAttendanceCategory = {
+  category: "cheer" | "gymnastics"
+  label: string
+  excused: number
+  unexcused: number
+  excusedRemaining: number
+  unexcusedRemaining: number
+  recorded: number
+}
+
+export type FamilyAttendanceSummary = {
+  athleteId: string
+  standing: AthleteAttendanceSummary["standing"]
+  policyApplies: boolean
+  categories: FamilyAttendanceCategory[]
+}
+
+export type FamilyAttendanceData = {
+  seasonName: string | null
+  seasonEndsOn: string | null
+  byAthlete: Record<string, FamilyAttendanceSummary>
+}
+
+function idList(values: string[]) {
+  return values.filter((value) => /^[A-Za-z0-9-]+$/.test(value)).join(",")
+}
+
+/**
+ * Attendance and remaining absence allowances for one family's athletes in the
+ * current season. Reads only that family's rows so the parent dashboard does
+ * not load every athlete's history.
+ */
+export async function getFamilyAttendanceSummaries(familyUserId: string): Promise<FamilyAttendanceData> {
+  const empty: FamilyAttendanceData = { seasonName: null, seasonEndsOn: null, byAthlete: {} }
+  const today = getDateKeyInTimeZone()
+  const [athleteRows, seasonRows] = await Promise.all([
+    readRows<AthleteRow>("Athletes", "athlete_id,first_name,last_name,created_at,parent_id,user_id", ["athlete_id"],
+      (query) => query.eq("user_id", familyUserId)),
+    optionalRows<SeasonRow>("AthleteAttendanceSeasons", "season_id,name,starts_on,ends_on", ["starts_on", "season_id"]),
+  ])
+  const seasons: AttendanceSeason[] = seasonRows.rows.map((row) => ({ id: row.season_id, name: row.name, startsOn: row.starts_on, endsOn: row.ends_on }))
+  const season = selectAttendanceSeason(seasons, today)
+  const athleteIds = idList(athleteRows.map((row) => String(row.athlete_id)))
+  if (!season || !athleteIds) return { ...empty, seasonName: season?.name ?? null, seasonEndsOn: season?.endsOn ?? null }
+
+  const inSeason: QueryScope = (query) => query.gte("date", season.startsOn).lte("date", season.endsOn)
+  const [classes, classSchedules, classEnrollmentRows, cheerTeams, cheerSchedules, cheerEnrollmentRows] = await Promise.all([
+    readRows<{ class_id: Id; class_name: string; type?: string }>("Classes", "class_id,class_name,type", ["class_id"]),
+    readRows<ScheduleRow>("ClassSchedules", "schedule_id,class_id", ["schedule_id"]),
+    readRows<EnrollmentRow>("Enrollments", "enrollment_id,athlete_id,class_id,schedule_id,status,selection_required,created_at", ["enrollment_id"],
+      (query) => query.in("athlete_id", athleteIds.split(","))),
+    readRows<{ team_id: Id; team_name: string }>("CheerTeams", "team_id,team_name", ["team_id"]),
+    readRows<ScheduleRow>("CheerSchedules", "schedule_id,team_id", ["schedule_id"]),
+    readRows<EnrollmentRow>("CheerEnrollments", "enrollment_id,athlete_id,team_id,schedule_id,status,selection_required,enrolled_at,created_at", ["enrollment_id"],
+      (query) => query.in("athlete_id", athleteIds.split(","))),
+  ])
+  const classScheduleById = new Map(classSchedules.map((schedule) => [String(schedule.schedule_id), schedule]))
+  const cheerScheduleById = new Map(cheerSchedules.map((schedule) => [String(schedule.schedule_id), schedule]))
+  const classIds = idList([...new Set(classEnrollmentRows.flatMap((row) => {
+    const classId = row.class_id ?? classScheduleById.get(String(row.schedule_id))?.class_id
+    return classId == null ? [] : [String(classId)]
+  }))])
+  const classScheduleIds = idList([...new Set(classEnrollmentRows.flatMap((row) => row.schedule_id == null ? [] : [String(row.schedule_id)]))])
+  const teamIds = idList([...new Set(cheerEnrollmentRows.flatMap((row) => row.team_id == null ? [] : [String(row.team_id)]))])
+  const classEnrollmentIds = idList(classEnrollmentRows.map((row) => String(row.enrollment_id)))
+  const [classSessionRows, cheerSessionRows, classAttendance, cheerAttendance] = await Promise.all([
+    classIds || classScheduleIds
+      ? readRows<SessionRow>("ClassSessions", "session_id,class_id,schedule_id,date,status", ["session_id"], (query) =>
+          inSeason(query).or([classIds ? `class_id.in.(${classIds})` : null, classScheduleIds ? `schedule_id.in.(${classScheduleIds})` : null].filter(Boolean).join(",")))
+      : Promise.resolve([] as SessionRow[]),
+    teamIds
+      ? readRows<SessionRow>("CheerSessions", "session_id,team_id,schedule_id,date,status", ["session_id"], (query) => inSeason(query).in("team_id", teamIds.split(",")))
+      : Promise.resolve([] as SessionRow[]),
+    optionalRows<AttendanceRow>("ClassSessionAttendance", "session_id,athlete_id,enrollment_id,is_makeup,attendance_status,notes,reviewed_at,reviewed_by", ["session_id", "enrollment_id"],
+      (query) => query.or([`athlete_id.in.(${athleteIds})`, classEnrollmentIds ? `enrollment_id.in.(${classEnrollmentIds})` : null].filter(Boolean).join(","))),
+    optionalRows<AttendanceRow>("CheerSessionAttendance", "session_id,athlete_id,enrollment_id,attendance_status,notes,reviewed_at,reviewed_by", ["session_id", "athlete_id"],
+      (query) => query.in("athlete_id", athleteIds.split(","))),
+  ])
+  const athletes = athleteRecords(athleteRows)
+  const classById = new Map(classes.map((record) => [String(record.class_id), record]))
+  const teamById = new Map(cheerTeams.map((team) => [String(team.team_id), team.team_name]))
+  const classSessions: AttendanceSession[] = classSessionRows.map((row) => {
+    const programId = String(row.class_id ?? classScheduleById.get(String(row.schedule_id))?.class_id ?? "")
+    const record = classById.get(programId)
+    return { id: String(row.session_id), date: date(row.date), status: row.status ?? "scheduled",
+      category: /gym|tumbl/i.test(`${record?.type ?? ""} ${record?.class_name ?? ""}`) ? "gymnastics" : "other",
+      programId, programName: record?.class_name ?? "Unassigned class", scheduleId: row.schedule_id == null ? null : String(row.schedule_id) }
+  })
+  const cheerSessions: AttendanceSession[] = cheerSessionRows.map((row) => {
+    const programId = String(row.team_id ?? cheerScheduleById.get(String(row.schedule_id))?.team_id ?? "")
+    return { id: String(row.session_id), date: date(row.date), status: row.status ?? "scheduled", category: "cheer",
+      programId, programName: teamById.get(programId) ?? "Unassigned team", scheduleId: row.schedule_id == null ? null : String(row.schedule_id) }
+  })
+  const cheerMemberships = enrollments(cheerEnrollmentRows).map((enrollment) => ({
+    ...enrollment, programName: teamById.get(enrollment.programId) ?? "Unassigned team",
+  }))
+  const events = [
+    ...buildAttendanceEvents({ sessions: classSessions, athletes, enrollments: enrollments(classEnrollmentRows), saved: saved(classAttendance.rows) }),
+    ...buildAttendanceEvents({ sessions: cheerSessions, athletes, enrollments: cheerMemberships, saved: saved(cheerAttendance.rows) }),
+  ]
+  const summaries = summarizeAthleteAttendance({ athletes, events, cheerMemberships, today }, season)
+  const byAthlete = Object.fromEntries(summaries.map((summary): [string, FamilyAttendanceSummary] => [summary.id, {
+    athleteId: summary.id,
+    standing: summary.standing,
+    policyApplies: summary.policyApplies,
+    categories: (["cheer", "gymnastics"] as const)
+      .filter((category) => summary.totals[category].recorded > 0 || (category === "cheer" && summary.policyApplies))
+      .map((category) => {
+        const totals = summary.totals[category]
+        return {
+          category,
+          label: categoryLabels[category],
+          excused: totals.excused,
+          unexcused: totals.unexcused,
+          excusedRemaining: Math.max(0, absenceLimits.excused - totals.excused),
+          unexcusedRemaining: Math.max(0, absenceLimits.unexcused - totals.unexcused),
+          recorded: totals.recorded,
+        }
+      }),
+  }]))
+
+  return { seasonName: season.name, seasonEndsOn: season.endsOn, byAthlete }
 }

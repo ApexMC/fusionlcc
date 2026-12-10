@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Image from "next/image";
 import limitlessLogo from "@/public/images/logos/limitless_logo.png";
 import { requestEnrollment } from "@/app/actions/enrollments";
@@ -13,7 +13,6 @@ const ADD_ATHLETE_VALUE = "__add_athlete__";
 type ScheduleOption = {
   scheduleId: string;
   classId: string | null;
-  className: string;
   scheduleLabel: string;
 }
 
@@ -25,23 +24,30 @@ type ClassOption = {
 export default function RegistrationForm({
   classId,
   classes,
+  schedules: scheduleOptions,
   blockedEnrollmentAthleteIds,
   athletes,
 }: {
   athletes: Array<{ athlete_id: string; first_name: string; last_name: string }>;
   classId?: string;
   classes: ClassOption[];
+  schedules: ScheduleOption[];
   blockedEnrollmentAthleteIds: string[];
 }) {
   const [status, setStatus] = useState<"idle" | "sending" | "success" | "error">("idle");
   const [message, setMessage] = useState("");
   const [selectedAthleteId, setSelectedAthleteId] = useState(athletes[0]?.athlete_id ?? "");
   const [addAthleteOpen, setAddAthleteOpen] = useState(false);
-  const [scheduleOptions, setScheduleOptions] = useState<ScheduleOption[]>([]);
   const [selectedClassId, setSelectedClassId] = useState<string>(
     classId ?? classes[0]?.classId ?? ""
   );
-  const [selectedScheduleId, setSelectedScheduleId] = useState("");
+  // The page renders schedules on the server, so the first time is known
+  // immediately instead of after a second request from the browser.
+  const [selectedScheduleId, setSelectedScheduleId] = useState(
+    () =>
+      scheduleOptions.find((option) => option.classId === selectedClassId)
+        ?.scheduleId ?? ""
+  );
   const selectedAthleteHasBlockedEnrollment =
     blockedEnrollmentAthleteIds.includes(selectedAthleteId);
   const displayedMessage = selectedAthleteHasBlockedEnrollment
@@ -52,41 +58,6 @@ export default function RegistrationForm({
   const selectedClassSchedules = scheduleOptions.filter(
     (option) => option.classId === String(selectedClassId)
   );
-
-  useEffect(() => {
-    async function fetchData() {
-      const scheduleResponse = await fetch("/api/class-schedules");
-      const options = (await scheduleResponse.json().catch(() => [])) as
-        | ScheduleOption[]
-        | { error?: string };
-
-      if (!scheduleResponse.ok || !Array.isArray(options)) {
-        throw new Error(
-          Array.isArray(options)
-            ? "Class times could not be loaded."
-            : options.error ?? "Class times could not be loaded."
-        );
-      }
-
-      const initialClassId = classId ?? classes[0]?.classId ?? "";
-      const initialOption = options.find(
-        (option) => option.classId === initialClassId
-      );
-
-      setScheduleOptions(options);
-      setSelectedClassId(initialClassId);
-      setSelectedScheduleId(initialOption?.scheduleId ?? "");
-    }
-
-    fetchData().catch((error) => {
-      setStatus("error");
-      setMessage(
-        error instanceof Error
-          ? error.message
-          : "Class times could not be loaded."
-      );
-    });
-  }, [classId, classes]);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();

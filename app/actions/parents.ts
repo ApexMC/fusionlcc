@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache"
 
 import { getAccountSession, requireAdminSession } from "@/lib/account/auth"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { logAdminResult } from "@/lib/account/activity-log"
 
 type ActionResult = {
   ok: boolean
@@ -46,7 +47,7 @@ function normalizeParentPayload(payload: ParentPayload) {
   }
 }
 
-export async function createParent(payload: ParentPayload): Promise<ActionResult> {
+async function createParentAction(payload: ParentPayload): Promise<ActionResult> {
   requireAdminSession(await getAccountSession())
 
   try {
@@ -76,7 +77,7 @@ export async function createParent(payload: ParentPayload): Promise<ActionResult
   }
 }
 
-export async function updateParent({
+async function updateParentAction({
   parentId,
   ...payload
 }: ParentPayload & {
@@ -112,7 +113,7 @@ export async function updateParent({
   }
 }
 
-export async function deleteParent(parentId: string): Promise<ActionResult> {
+async function deleteParentAction(parentId: string): Promise<ActionResult> {
   requireAdminSession(await getAccountSession())
 
   const supabase = createAdminClient()
@@ -134,4 +135,16 @@ export async function deleteParent(parentId: string): Promise<ActionResult> {
     ok: true,
     message: "Parent deleted.",
   }
+}
+
+export async function createParent(...args: Parameters<typeof createParentAction>) {
+  return logAdminResult(await createParentAction(...args), () => ({ action: "parent.created", entityType: "parent", summary: `Created a family account for ${[args[0].firstName, args[0].lastName].filter(Boolean).join(" ") || args[0].email}` }))
+}
+
+export async function updateParent(...args: Parameters<typeof updateParentAction>) {
+  return logAdminResult(await updateParentAction(...args), () => ({ action: "parent.updated", entityType: "parent", entityId: args[0].parentId, summary: `Updated contact details for ${[args[0].firstName, args[0].lastName].filter(Boolean).join(" ") || `family #${args[0].parentId}`}` }))
+}
+
+export async function deleteParent(...args: Parameters<typeof deleteParentAction>) {
+  return logAdminResult(await deleteParentAction(...args), () => ({ action: "parent.deleted", entityType: "parent", entityId: args[0], summary: `Deleted family account #${args[0]}` }))
 }

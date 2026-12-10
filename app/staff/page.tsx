@@ -1,5 +1,14 @@
 import TeamCard from "@/components/team/team_card";
 import { team } from "@/components/team/team";
+import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/site";
+
+export const metadata: Metadata = pageMetadata({
+  title: "Our Coaching Staff",
+  description:
+    "Meet the cheer and gymnastics coaches at Limitless Cheer & Gymnastics in Tell City, IN, dedicated to helping athletes build skill, confidence, and teamwork.",
+  path: "/staff",
+});
 
 export default function Staff() {
   return (

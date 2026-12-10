@@ -193,7 +193,7 @@ export function buildRecurringRevenueMetric(
         }).format(amountCents / 100),
     detail: amountCents === null
       ? "Monthly revenue is unavailable because billing data or Stripe pricing could not be verified"
-      : "After 3.6% Stripe, 1.5% platform, and $0.30/charge fees",
+      : "Estimate from Stripe subscriptions, after discounts and estimated fees",
   }
 }
 

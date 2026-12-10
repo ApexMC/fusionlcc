@@ -43,6 +43,7 @@ import {
   type CsvRow,
   type CoverageState,
 } from "@/lib/account/reporting"
+import { getDateKeyInTimeZone } from "@/lib/date_keys"
 
 type CoverageFilter = "all" | CoverageState
 
@@ -179,7 +180,8 @@ export function AdminReporting({ data }: { data: AdminReportingData }) {
   )
 
   function downloadCompleteArchive() {
-    const date = new Date().toISOString().slice(0, 10)
+    // Name the archive for the gym's calendar day, not the UTC day.
+    const date = getDateKeyInTimeZone()
     triggerDownload(
       `reporting-archive-${date}.json`,
       new Blob(

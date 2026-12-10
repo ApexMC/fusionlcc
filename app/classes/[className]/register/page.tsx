@@ -4,6 +4,12 @@ import { getAccountSession } from "@/lib/account/auth";
 import { redirect } from "next/navigation";
 import { getClassRegistrationRequestData } from "@/lib/account/data";
 import { getPublicClassBySlug } from "@/lib/classes/data";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = {
+  title: "Register for Classes",
+  robots: { index: false, follow: false },
+};
 
 export default async function Register({
   params,
@@ -33,6 +39,11 @@ export default async function Register({
           classes={classData.classes.map((classRecord) => ({
             classId: classRecord.classId,
             className: classRecord.className,
+          }))}
+          schedules={classData.allSchedules.map((schedule) => ({
+            scheduleId: schedule.scheduleId,
+            classId: schedule.classId,
+            scheduleLabel: schedule.scheduleLabel,
           }))}
           athletes={requestData.athletes}
           blockedEnrollmentAthleteIds={requestData.blockedEnrollmentAthleteIds}

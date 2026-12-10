@@ -2,7 +2,10 @@
 
 import { revalidatePath } from "next/cache"
 
+import { confirmAbsenceReports } from "@/lib/account/absences"
+import { logActivity } from "@/lib/account/activity-log"
 import { getAccountSession, requireStaffSession } from "@/lib/account/auth"
+import { assertSessionInCoachScope } from "@/lib/account/coach-assignments"
 import { createAdminClient } from "@/lib/supabase/admin"
 import type { ClassSessionAttendanceStatus } from "@/lib/account/types"
 
@@ -56,6 +59,12 @@ export async function updateClassSessionAttendanceBatch({
     }
   }
 
+  try {
+    await assertSessionInCoachScope(session, "class", sessionId)
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "This session is not assigned to you." }
+  }
+
   const normalizedAttendance = attendance.map((entry) => ({
     ...entry,
     isMakeup: entry.isMakeup === true,
@@ -99,6 +108,24 @@ export async function updateClassSessionAttendanceBatch({
         : error.message,
     }
   }
+
+  // Saving the roster is how staff confirm parent-reported absences.
+  await confirmAbsenceReports(
+    "class",
+    sessionId,
+    normalizedAttendance.flatMap((entry) =>
+      entry.athleteId && entry.athleteId !== "unknown" ? [String(entry.athleteId)] : []
+    )
+  )
+
+  await logActivity({
+    actorUserId: session.userId,
+    action: "attendance.saved",
+    entityType: "attendance",
+    entityId: sessionId,
+    summary: `Saved class attendance for ${normalizedAttendance.length} athletes (session #${sessionId})`,
+    details: { program: "class" },
+  })
 
   revalidatePath("/account", "layout")
 

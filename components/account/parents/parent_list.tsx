@@ -8,7 +8,8 @@ import { deleteAthlete } from "@/app/actions/athletes"
 import { columns, type Parent } from "./columns"
 import { EnrollmentStatusBadge } from "@/components/account/enrollment_status_badge"
 import { PaymentStatusBadge, paymentStatusDotClasses } from "@/components/account/parents/payment_status_badge"
-import { DataTable, matchesSearchQuery } from "./data-table"
+import { DataTable } from "./data-table"
+import { FamilyQuickActions } from "./family_quick_actions"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -39,15 +40,11 @@ import {
   getProgramOptions,
   isPaymentFilterMatch,
   isUnpaidEnrollment,
-  matchesPaymentFilter,
   matchesProgramFilter,
   type CustomerEnrollment,
   type CustomerPaymentFilter,
 } from "@/lib/account/customer-payments"
-import {
-  enrollmentPaymentStatusDetails,
-  getParentPaymentStatus,
-} from "@/lib/account/parent-enrollments"
+import { enrollmentPaymentStatusDetails } from "@/lib/account/parent-enrollments"
 import { serializeCsv, type CsvRow } from "@/lib/account/reporting"
 import { getDateKey, getDateKeyInTimeZone, parseDateKeyParts } from "@/lib/date_keys"
 import { cn } from "@/lib/utils"
@@ -538,6 +535,90 @@ function ParentAthleteDetails({
   )
 }
 
+type CustomerPage = {
+  parents: Parent[]
+  total: number
+  matched: number
+  page: number
+  pageSize: number
+  pageCount: number
+  program: string
+  programOptions: ReturnType<typeof getProgramOptions>
+  summaryCounts: Record<CustomerPaymentFilter, { families: number; enrollments: number }>
+}
+
+const emptySummaryCounts = Object.fromEntries(
+  CUSTOMER_PAYMENT_FILTERS.map((filter) => [filter, { families: 0, enrollments: 0 }])
+) as CustomerPage["summaryCounts"]
+
+const customerPageSize = 25
+
+function buildCustomerQuery(filters: CustomerFilters, search: string, page: number, exportAll = false) {
+  const params = new URLSearchParams({
+    payment: filters.payment,
+    program: filters.program,
+    page: String(page),
+    pageSize: String(customerPageSize),
+  })
+  if (search.trim()) params.set("q", search.trim())
+  if (exportAll) params.set("export", "1")
+  return `/api/parents?${params.toString()}`
+}
+
+async function readCustomerPage(url: string, signal?: AbortSignal): Promise<CustomerPage> {
+  const response = await fetch(url, { cache: "no-store", signal })
+  const body = await response.json().catch(() => null)
+
+  if (!response.ok) {
+    throw new Error(
+      typeof body?.error === "string"
+        ? body.error
+        : `Customer accounts could not be loaded (${response.status}).`
+    )
+  }
+
+  return body as CustomerPage
+}
+
+function useDebouncedValue<T>(value: T, delay: number) {
+  const [debounced, setDebounced] = useState(value)
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value), delay)
+    return () => window.clearTimeout(timer)
+  }, [value, delay])
+
+  return debounced
+}
+
+function CustomerPager({
+  page,
+  pageCount,
+  loading,
+  onPageChange,
+}: {
+  page: number
+  pageCount: number
+  loading: boolean
+  onPageChange: (page: number) => void
+}) {
+  if (pageCount <= 1) return null
+
+  return (
+    <nav aria-label="Customer pages" className="flex items-center justify-end gap-2 pt-3 text-sm">
+      <Button type="button" variant="outline" size="sm" disabled={loading || page <= 1} onClick={() => onPageChange(page - 1)}>
+        Previous
+      </Button>
+      <span className="tabular-nums text-muted-foreground">
+        Page {page} of {pageCount}
+      </span>
+      <Button type="button" variant="outline" size="sm" disabled={loading || page >= pageCount} onClick={() => onPageChange(page + 1)}>
+        Next
+      </Button>
+    </nav>
+  )
+}
+
 export default function ParentList({
   initialSearch,
   initialPaymentFilter = "all",
@@ -548,19 +629,24 @@ export default function ParentList({
   initialPaymentFilter?: CustomerPaymentFilter
   initialProgramFilter?: string
 }) {
-  const [parents, setParents] = useState<Parent[]>([]);
+  const [data, setData] = useState<CustomerPage | null>(null);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [page, setPage] = useState(1);
   const [search, setSearch] = useState(initialSearch ?? "");
+  const debouncedSearch = useDebouncedValue(search, 300);
   const [filters, setFilters] = useState<CustomerFilters>({
     payment: initialPaymentFilter,
     program: initialProgramFilter,
   });
+  const { toast } = useToast()
 
   function removeAthlete(parentId: string, athleteId: string) {
-    setParents((current) =>
-      current.map((parent) =>
+    setData((current) => current && {
+      ...current,
+      parents: current.parents.map((parent) =>
         String(parent.parent_id) === parentId
           ? {
               ...parent,
@@ -569,78 +655,34 @@ export default function ParentList({
               ),
             }
           : parent
-      )
-    )
+      ),
+    })
   }
 
   useEffect(() => {
-    let mounted = true;
-    fetch("/api/parents", { cache: "no-store" })
-      .then(async (res) => {
-        if (!res.ok) {
-          const body = await res.json().catch(() => null);
-          throw new Error(
-            typeof body?.error === "string"
-              ? body.error
-              : `Customer accounts could not be loaded (${res.status}).`
-          );
-        }
-        return res.json();
-      })
-      .then((data) => {
-        if (!mounted) return;
-        setParents(Array.isArray(data) ? data : []);
-        setError(null);
+    const controller = new AbortController()
+
+    readCustomerPage(buildCustomerQuery(filters, debouncedSearch, page), controller.signal)
+      .then((next) => {
+        setData(next)
+        setError(null)
+        if (next.page !== page) setPage(next.page)
       })
       .catch((err: unknown) => {
-        if (!mounted) return;
-        setError(err instanceof Error ? err.message : String(err));
+        if (controller.signal.aborted) return
+        setError(err instanceof Error ? err.message : String(err))
       })
       .finally(() => {
-        if (!mounted) return;
-        setLoading(false);
-      });
+        if (!controller.signal.aborted) setLoading(false)
+      })
 
-    return () => {
-      mounted = false;
-    };
-  }, [reloadKey]);
+    return () => controller.abort()
+  }, [filters, debouncedSearch, page, reloadKey]);
 
-  const enrollmentsByParent = useMemo(
-    () => new Map(parents.map((parent) => [String(parent.parent_id), getCustomerEnrollments(parent.athletes)])),
-    [parents]
-  )
-
-  const programOptions = useMemo(
-    () => getProgramOptions([...enrollmentsByParent.values()].flat()),
-    [enrollmentsByParent]
-  )
-  // A link to a program that no longer has enrollments falls back to all programs.
-  const program = programOptions.some((option) => option.value === filters.program) ? filters.program : "all"
+  const program = data?.program ?? filters.program
   const activeFilters = useMemo(() => ({ ...filters, program }), [filters, program])
-
-  // Scope each family to the selected program, then derive its payment status from that scope.
-  const scopedParents = useMemo(() => parents.flatMap((parent) => {
-    const enrollments = (enrollmentsByParent.get(String(parent.parent_id)) ?? [])
-      .filter((enrollment) => matchesProgramFilter(enrollment, program))
-    if (program !== "all" && !enrollments.length) return []
-    const status = getParentPaymentStatus(enrollments.map((enrollment) => enrollment.paymentStatus))
-    return [{ ...parent, payment: { status, enrollments } }]
-  }), [parents, enrollmentsByParent, program])
-
-  const summaryCounts = useMemo(() => Object.fromEntries(CUSTOMER_PAYMENT_FILTERS.map((filter) => {
-    const matches = scopedParents.filter((parent) => matchesPaymentFilter(parent.payment.enrollments, filter))
-    return [filter, {
-      families: matches.length,
-      enrollments: matches.flatMap((parent) => parent.payment.enrollments)
-        .filter((enrollment) => isPaymentFilterMatch(enrollment, filter)).length,
-    }]
-  })) as Record<CustomerPaymentFilter, { families: number; enrollments: number }>, [scopedParents])
-
-  const filteredParents = useMemo(
-    () => scopedParents.filter((parent) => matchesPaymentFilter(parent.payment.enrollments, filters.payment)),
-    [scopedParents, filters.payment]
-  )
+  const summaryCounts = data?.summaryCounts ?? emptySummaryCounts
+  const programOptions = data?.programOptions ?? [{ value: "all", label: "All programs" }]
 
   const paymentOptions = CUSTOMER_PAYMENT_FILTERS
     .filter((filter) => program === "all" || filter !== "no_enrollments")
@@ -657,26 +699,38 @@ export default function ParentList({
     if (merged.program !== "all" && merged.payment === "no_enrollments") {
       merged.payment = "all"
     }
+    setLoading(true)
+    setPage(1)
     setFilters(merged)
     syncFiltersToUrl(merged, search)
   }
 
   function updateSearch(value: string) {
     setSearch(value)
+    setPage(1)
     syncFiltersToUrl(activeFilters, value)
   }
 
-  function exportCsv() {
-    const visible = search.trim()
-      ? filteredParents.filter((parent) => matchesSearchQuery(getCustomerAccountSearchText(parent), search))
-      : filteredParents
-    downloadCsv(
-      `customer-payments-${getDateKeyInTimeZone()}.csv`,
-      buildPaymentExportRows(visible, activeFilters)
-    )
+  async function exportCsv() {
+    setExporting(true)
+    try {
+      const everything = await readCustomerPage(buildCustomerQuery(activeFilters, search, 1, true))
+      downloadCsv(
+        `customer-payments-${getDateKeyInTimeZone()}.csv`,
+        buildPaymentExportRows(everything.parents, activeFilters)
+      )
+    } catch (err) {
+      toast({
+        title: "Export failed",
+        description: err instanceof Error ? err.message : "Please try again.",
+        variant: "error",
+      })
+    } finally {
+      setExporting(false)
+    }
   }
 
-  if (loading) {
+  if (loading && !data) {
     return (
       <div className="rounded-xl border p-6 text-sm text-muted-foreground" role="status">
         Loading customer accounts…
@@ -684,7 +738,7 @@ export default function ParentList({
     );
   }
 
-  if (error) {
+  if (error && !data) {
     return (
       <div className="flex flex-col items-start gap-3 rounded-xl border border-destructive/40 p-6 text-sm" role="alert">
         <p className="text-destructive">{error}</p>
@@ -705,12 +759,19 @@ export default function ParentList({
   }
 
   return (
-    <div className="w-full">
+    <div className="w-full" aria-busy={loading}>
+      {error ? (
+        <p role="alert" className="mb-3 rounded-lg border border-destructive/40 p-3 text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
       <DataTable
         title="Customer Accounts"
         columns={columns}
-        data={filteredParents}
-        totalCount={parents.length}
+        data={data?.parents ?? []}
+        totalCount={data?.total ?? 0}
+        matchedCount={data?.matched ?? 0}
+        manualFiltering
         countNoun="families"
         getRowId={(parent) => String(parent.parent_id)}
         getSearchText={getCustomerAccountSearchText}
@@ -722,6 +783,17 @@ export default function ParentList({
             counts={summaryCounts}
             active={filters.payment}
             onSelect={(payment) => updateFilters({ payment })}
+          />
+        }
+        footer={
+          <CustomerPager
+            page={data?.page ?? 1}
+            pageCount={data?.pageCount ?? 1}
+            loading={loading}
+            onPageChange={(next) => {
+              setLoading(true)
+              setPage(next)
+            }}
           />
         }
         toolbar={
@@ -761,11 +833,11 @@ export default function ParentList({
               type="button"
               variant="outline"
               size="sm"
-              onClick={exportCsv}
-              disabled={!filteredParents.length}
+              onClick={() => void exportCsv()}
+              disabled={!data?.matched || exporting}
             >
               <Download className="size-4" aria-hidden="true" />
-              Export CSV
+              {exporting ? "Exporting" : "Export CSV"}
             </Button>
           </>
         }
@@ -787,12 +859,15 @@ export default function ParentList({
           parent.payment ? <PaymentStatusBadge status={parent.payment.status} /> : null
         }
         renderExpandedRow={(parent) => (
-          <ParentAthleteDetails
-            parent={parent}
-            filters={activeFilters}
-            onAthleteDeleted={removeAthlete}
-            {...attendanceProps}
-          />
+          <div className="space-y-3">
+            <FamilyQuickActions parent={parent} />
+            <ParentAthleteDetails
+              parent={parent}
+              filters={activeFilters}
+              onAthleteDeleted={removeAthlete}
+              {...attendanceProps}
+            />
+          </div>
         )}
       />
     </div>

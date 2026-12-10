@@ -24,11 +24,15 @@ export default function AuthButton() {
     let mounted = true;
     let currentUser: User | null = null;
     let activeRequest: { userId: string; controller: AbortController } | null = null;
+    // Auth events such as hourly token refreshes keep the same user, so the
+    // roles already loaded for that user stay valid.
+    let loadedUserId: string | null = null;
 
     async function loadRoleAccess(nextUser: User | null, force = false) {
       if (!nextUser) {
         activeRequest?.controller.abort();
         activeRequest = null;
+        loadedUserId = null;
         if (mounted) {
           setShowTimeClock(false);
           setShowCalendar(false);
@@ -37,7 +41,10 @@ export default function AuthButton() {
         return;
       }
 
-      if (!force && activeRequest?.userId === nextUser.id) return;
+      if (
+        !force &&
+        (activeRequest?.userId === nextUser.id || loadedUserId === nextUser.id)
+      ) return;
 
       activeRequest?.controller.abort();
       const request = {
@@ -56,6 +63,7 @@ export default function AuthButton() {
           : null;
 
         if (mounted && activeRequest === request) {
+          loadedUserId = data ? nextUser.id : null;
           setShowTimeClock(Boolean(data?.isStaff));
           setShowCalendar(Boolean(data?.isParent));
           setRequiresEnrollmentSelection(
@@ -64,6 +72,7 @@ export default function AuthButton() {
         }
       } catch {
         if (mounted && activeRequest === request && !request.controller.signal.aborted) {
+          loadedUserId = null;
           setShowTimeClock(false);
           setShowCalendar(false);
           setRequiresEnrollmentSelection(false);

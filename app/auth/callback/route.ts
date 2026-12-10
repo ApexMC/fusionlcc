@@ -60,8 +60,9 @@ export async function GET(request: NextRequest) {
     }));
 
     if (!error) {
+      // Invited staff choose their password the same way a reset does.
       destination =
-        type === "recovery"
+        type === "recovery" || type === "invite"
           ? "/reset-password"
           : next === "/reset-password"
             ? "/login"

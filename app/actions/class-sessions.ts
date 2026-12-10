@@ -12,6 +12,7 @@ import {
 } from "@/lib/local_time"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { formatDay } from "@/lib/scheduling"
+import { logAdminResult } from "@/lib/account/activity-log"
 
 type ActionResult = {
   ok: boolean
@@ -392,7 +393,7 @@ async function sendCancellationDecisionEmail({
   }
 }
 
-export async function cancelClassSession(
+async function cancelClassSessionAction(
   sessionId: string
 ): Promise<ActionResult> {
   requireAdminSession(await getAccountSession())
@@ -466,7 +467,7 @@ export async function cancelClassSession(
   }
 }
 
-export async function sendClassSessionCancellationNotice(
+async function sendClassSessionCancellationNoticeAction(
   sessionId: string
 ): Promise<ActionResult> {
   requireAdminSession(await getAccountSession())
@@ -492,7 +493,7 @@ export async function sendClassSessionCancellationNotice(
   return noticeResult
 }
 
-export async function createMakeupClassSession({
+async function createMakeupClassSessionAction({
   sourceSessionId,
   sessionDate,
   startTime,
@@ -624,4 +625,16 @@ export async function createMakeupClassSession({
     sessionId: String(makeupSession.session_id),
     emailedParentCount: noticeResult.emailedParentCount,
   }
+}
+
+export async function cancelClassSession(...args: Parameters<typeof cancelClassSessionAction>) {
+  return logAdminResult(await cancelClassSessionAction(...args), () => ({ action: "session.canceled", entityType: "session", entityId: args[0], summary: `Canceled class session #${args[0]}` }))
+}
+
+export async function sendClassSessionCancellationNotice(...args: Parameters<typeof sendClassSessionCancellationNoticeAction>) {
+  return logAdminResult(await sendClassSessionCancellationNoticeAction(...args), () => ({ action: "session.notice_sent", entityType: "session", entityId: args[0], summary: `Emailed families about canceled class session #${args[0]}` }))
+}
+
+export async function createMakeupClassSession(...args: Parameters<typeof createMakeupClassSessionAction>) {
+  return logAdminResult(await createMakeupClassSessionAction(...args), (result) => ({ action: "session.makeup_created", entityType: "session", entityId: result.sessionId, summary: `Scheduled a makeup on ${args[0].sessionDate} for class session #${args[0].sourceSessionId}` }))
 }

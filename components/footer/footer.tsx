@@ -15,7 +15,8 @@ const Footer = () => {
             height="200" 
             style={{ border: 2, borderColor: '#545454', borderRadius: 12, borderStyle: 'solid' }} 
             allowFullScreen={false} 
-            loading="lazy" 
+            loading="lazy"
+            title="Map to Limitless Cheer & Gymnastics in Tell City, Indiana"
             referrerPolicy="no-referrer-when-downgrade">
           </iframe>
 
@@ -26,9 +27,9 @@ const Footer = () => {
             <a href="/contact" className="mt-4 px-4 py-2 font-bold bg-linear-to-r from-purple-700 to-purple-500 text-white rounded hover:from-purple-500 hover:to-purple-700 transition hover:border hover:border-purple-600">
               Contact Us
             </a>
-            <h1 className="text-center text-zinc-700 dark:text-zinc-200 mt-8">
+            <address className="text-center not-italic text-zinc-700 dark:text-zinc-200 mt-8">
               218 US Highway 66, Tell City, IN 47586
-            </h1>
+            </address>
           </div>
         </div>
 

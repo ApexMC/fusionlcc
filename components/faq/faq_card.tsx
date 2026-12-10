@@ -20,9 +20,9 @@ export default function FAQCard({ icon, question, answer }: FAQCardProps) {
       >
         <div className="flex flex-row gap-4 items-center">
           {icon}
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
             {question}
-          </h3>
+          </h2>
         </div> 
         <svg
           className={`w-5 h-5 text-purple-500 dark:text-purple-500 transition-transform duration-300 shrink-0 ${

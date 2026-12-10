@@ -1,8 +1,8 @@
 import { CalendarDays } from "lucide-react"
 
-import MonthlyCalendar from "@/components/classes/monthly_calendar"
+import { ParentCalendar } from "@/components/account/parent_calendar"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import type { CalendarSession } from "@/lib/calendar"
+import { personalCalendarDaysAhead, type CalendarSession } from "@/lib/calendar"
 import type { DeadPeriodRecord } from "@/lib/account/types"
 
 export function ParentSchedule({
@@ -10,11 +10,15 @@ export function ParentSchedule({
   deadPeriods,
   todayDateKey,
   showSectionHeading = true,
+  canReportAbsences = true,
+  canResetFeed = true,
 }: {
   sessions: CalendarSession[]
   deadPeriods: DeadPeriodRecord[]
   todayDateKey: string
   showSectionHeading?: boolean
+  canReportAbsences?: boolean
+  canResetFeed?: boolean
 }) {
   const ScheduleHeading = showSectionHeading ? "h3" : "h2"
 
@@ -32,11 +36,19 @@ export function ParentSchedule({
             </ScheduleHeading>
           </CardTitle>
           <CardDescription>
-            Class sessions and cheer practices for your athletes’ approved and active enrollments, through the next 30 days.
+            Class sessions and cheer practices for your athletes’ approved and active enrollments, through the next {personalCalendarDaysAhead} days.
+            Select a session to report an absence, or subscribe to keep it in your own calendar app.
           </CardDescription>
         </CardHeader>
         <CardContent className="min-w-0">
-          <MonthlyCalendar sessions={sessions} deadPeriods={deadPeriods} todayDateKey={todayDateKey} personal />
+          <ParentCalendar
+            sessions={sessions}
+            deadPeriods={deadPeriods}
+            todayDateKey={todayDateKey}
+            daysAhead={personalCalendarDaysAhead}
+            canReportAbsences={canReportAbsences}
+            canResetFeed={canResetFeed}
+          />
         </CardContent>
       </Card>
     </section>

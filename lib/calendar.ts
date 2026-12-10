@@ -12,14 +12,33 @@ export type CalendarSession = {
   type: string | null
   timeLabel: string
   athleteNames?: string[]
+  /** Personal calendars only: who is expected, with any absence they reported. */
+  athletes?: CalendarSessionAthlete[]
 }
 
-export function getCalendarDateRange(todayDateKey: string) {
+export type CalendarSessionAthlete = {
+  athleteId: string
+  athleteName: string
+  enrollmentId: string | null
+  absence: { status: "pending" | "confirmed"; reason: string | null } | null
+}
+
+/** The public class calendar shows the next 30 days. */
+export const publicCalendarDaysAhead = 30
+/** Family calendars and the subscription feed look further ahead. */
+export const personalCalendarDaysAhead = 90
+
+export function getCalendarDateRange(
+  todayDateKey: string,
+  daysAhead = publicCalendarDaysAhead
+) {
   return {
     startsOn: `${todayDateKey.slice(0, 7)}-01`,
-    endsOn: shiftDateKey(todayDateKey, 30),
+    endsOn: shiftDateKey(todayDateKey, daysAhead),
   }
 }
+
+export type CalendarDateRange = ReturnType<typeof getCalendarDateRange>
 
 export function formatSessionTimeLabel(
   startsAt: string | null | undefined,

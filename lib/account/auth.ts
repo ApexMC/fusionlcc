@@ -4,14 +4,34 @@ import { cache } from "react"
 
 import createClient from "@/lib/supabase/server"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { isMissingSchemaError } from "@/lib/account/schema-errors"
 import type { ParentRecord } from "@/lib/account/types"
+import {
+  familyPermissionMessages,
+  hasFamilyPermission,
+  normalizeFamilyAccessLevel,
+  type FamilyAccess,
+  type FamilyPermission,
+} from "@/lib/account/family-access"
 
 type MembershipRole = "owner" | "admin" | "coach" | "parent" | string
 
-type AccountSession = {
+export {
+  familyAccessLevels,
+  familyPermissionMessages,
+  hasFamilyPermission,
+  normalizeFamilyAccessLevel,
+  type FamilyAccess,
+  type FamilyAccessLevel,
+  type FamilyPermission,
+} from "@/lib/account/family-access"
+
+export type AccountSession = {
   userId: string
   /** The family owner; userId always remains the person who signed in. */
   primaryUserId?: string
+  /** "owner" for the primary parent; the granted level for authorized accounts. */
+  familyAccess: FamilyAccess
   roles: MembershipRole[]
   isAdmin: boolean
   isOwner: boolean
@@ -39,19 +59,41 @@ export const getAccountSession = cache(async (): Promise<AccountSession | null> 
 
   if (membershipError) throw new Error(membershipError.message)
 
-  const roles = (memberRecords ?? [])
+  let roles = (memberRecords ?? [])
     .map((record) => record.role)
     .filter((role): role is string => typeof role === "string")
+
+  // Archived coaches are banned in Supabase Auth, which stops new sign-ins
+  // and token refreshes. Drop coach access at once rather than when the
+  // current access token expires.
+  if (roles.includes("coach") && !roles.includes("admin") && !roles.includes("owner")) {
+    const { data: staffUser } = await admin.auth.admin.getUserById(userId)
+    const bannedUntil = staffUser.user?.banned_until ? Date.parse(staffUser.user.banned_until) : NaN
+    if (Number.isFinite(bannedUntil) && bannedUntil > Date.now()) {
+      roles = roles.filter((role) => role !== "coach")
+      if (!roles.length) return null
+    }
+  }
 
   // Resolve only one direct family link. Never inherit staff roles or follow
   // chains of delegated accounts, and never trust editable user metadata.
   let primaryUserId = userId
+  let familyAccess: AccountSession["familyAccess"] = "owner"
   if (roles.includes("parent")) {
-    const { data: link, error: linkError } = await admin
+    let { data: link, error: linkError } = await admin
       .from("AuthorizedAccounts")
-      .select("primary_user_id")
+      .select("primary_user_id,access_level")
       .eq("authorized_user_id", userId)
-      .maybeSingle()
+      .maybeSingle<{ primary_user_id: string | null; access_level?: string | null }>()
+
+    // Before the access_level migration runs, links keep their full access.
+    if (linkError && isMissingSchemaError(linkError)) {
+      ;({ data: link, error: linkError } = await admin
+        .from("AuthorizedAccounts")
+        .select("primary_user_id")
+        .eq("authorized_user_id", userId)
+        .maybeSingle<{ primary_user_id: string | null; access_level?: string | null }>())
+    }
 
     if (linkError) throw new Error(linkError.message)
     if (link) {
@@ -59,12 +101,14 @@ export const getAccountSession = cache(async (): Promise<AccountSession | null> 
         throw new Error("This authorized account has an invalid family link.")
       }
       primaryUserId = link.primary_user_id
+      familyAccess = normalizeFamilyAccessLevel(link.access_level)
     }
   }
 
   return {
     userId,
     primaryUserId,
+    familyAccess,
     roles,
     isAdmin: roles.includes("admin"),
     isOwner: roles.includes("owner"),
@@ -76,6 +120,24 @@ export const getAccountSession = cache(async (): Promise<AccountSession | null> 
 export function requirePrimaryParentSession(session: AccountSession | null) {
   if (!session?.isParent || (session.primaryUserId && session.primaryUserId !== session.userId)) {
     throw new Error("Only the primary parent can manage authorized accounts.")
+  }
+  return session
+}
+
+export class FamilyPermissionError extends Error {
+  constructor(permission: FamilyPermission) {
+    super(familyPermissionMessages[permission])
+    this.name = "FamilyPermissionError"
+  }
+}
+
+/** Throws a FamilyPermissionError when an authorized account lacks access. */
+export function requireFamilyPermission<T extends Pick<AccountSession, "familyAccess">>(
+  session: T | null,
+  permission: FamilyPermission
+): T {
+  if (!session || !hasFamilyPermission(session, permission)) {
+    throw new FamilyPermissionError(permission)
   }
   return session
 }

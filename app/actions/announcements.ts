@@ -5,6 +5,7 @@ import { revalidatePath, updateTag } from "next/cache"
 import { getAccountSession, requireAdminSession } from "@/lib/account/auth"
 import { announcementsCacheTag } from "@/lib/announcements"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { logAdminResult } from "@/lib/account/activity-log"
 
 type ActionResult = {
   ok: boolean
@@ -36,7 +37,7 @@ function refreshAnnouncements() {
   revalidatePath("/account/admin/announcements")
 }
 
-export async function saveAnnouncement({
+async function saveAnnouncementAction({
   announcementId,
   announcementText,
 }: {
@@ -77,7 +78,7 @@ export async function saveAnnouncement({
   }
 }
 
-export async function deleteAnnouncement(
+async function deleteAnnouncementAction(
   announcementId: string
 ): Promise<ActionResult> {
   requireAdminSession(await getAccountSession())
@@ -101,4 +102,12 @@ export async function deleteAnnouncement(
   refreshAnnouncements()
 
   return { ok: true, message: "Announcement deleted." }
+}
+
+export async function saveAnnouncement(...args: Parameters<typeof saveAnnouncementAction>) {
+  return logAdminResult(await saveAnnouncementAction(...args), () => ({ action: "announcement.saved", entityType: "announcement", entityId: args[0].announcementId, summary: `Saved announcement: "${args[0].announcementText.trim().slice(0, 80)}"` }))
+}
+
+export async function deleteAnnouncement(...args: Parameters<typeof deleteAnnouncementAction>) {
+  return logAdminResult(await deleteAnnouncementAction(...args), () => ({ action: "announcement.deleted", entityType: "announcement", entityId: args[0], summary: "Deleted an announcement" }))
 }

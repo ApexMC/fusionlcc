@@ -97,18 +97,27 @@ export default function MonthlyCalendar({
   deadPeriods,
   todayDateKey,
   personal = false,
+  daysAhead,
+  onSessionSelect,
+  toolbar,
 }: {
   sessions: CalendarSession[]
   deadPeriods: PublicDeadPeriod[]
   todayDateKey: string
   personal?: boolean
+  /** How far past today the calendar can be browsed (defaults to 30 days). */
+  daysAhead?: number
+  /** When set, session chips become buttons that open session details. */
+  onSessionSelect?: (session: CalendarSession) => void
+  /** Extra controls shown in the key card, such as filters. */
+  toolbar?: React.ReactNode
 }) {
   const [currentTodayDateKey, setCurrentTodayDateKey] =
     React.useState(todayDateKey)
   const todayDateKeyRef = React.useRef(todayDateKey)
   const firstMonth = currentTodayDateKey.slice(0, 7)
   const { startsOn: rangeStartDateKey, endsOn: rangeEndDateKey } =
-    getCalendarDateRange(currentTodayDateKey)
+    getCalendarDateRange(currentTodayDateKey, daysAhead)
   const lastMonth = rangeEndDateKey.slice(0, 7)
   const [visibleMonth, setVisibleMonth] = React.useState(firstMonth)
   React.useEffect(() => {
@@ -234,6 +243,7 @@ export default function MonthlyCalendar({
             )}
           </div>
         </div>
+        {toolbar ? <div className="mt-4 border-t border-zinc-200 pt-4 dark:border-zinc-800">{toolbar}</div> : null}
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl shadow-zinc-200/60 dark:border-zinc-800 dark:bg-zinc-950 dark:shadow-black/20">
@@ -393,15 +403,24 @@ export default function MonthlyCalendar({
                               .filter(Boolean)
                               .join(" • ")
 
+                            const absenceCount =
+                              session.athletes?.filter((athlete) => athlete.absence).length ?? 0
+                            const SessionChip = onSessionSelect ? "button" : "div"
+
                             return (
-                              <div
+                              <SessionChip
                                 key={session.sessionId}
                                 style={color}
                                 title={`${session.className}, ${sessionDetails}`}
-                                aria-label={`${session.className}, ${sessionDetails}`}
+                                aria-label={`${session.className}, ${sessionDetails}${absenceCount ? `, ${absenceCount} absence reported` : ""}${onSessionSelect ? ". Open session details" : ""}`}
+                                {...(onSessionSelect
+                                  ? { type: "button" as const, onClick: () => onSessionSelect(session) }
+                                  : {})}
                                 className={cn(
-                                  "rounded-md border px-2 py-1.5 text-xs leading-tight shadow-xs",
+                                  "block w-full rounded-md border px-2 py-1.5 text-left text-xs leading-tight shadow-xs",
                                   programChipClassName,
+                                  onSessionSelect &&
+                                    "cursor-pointer transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring dark:hover:brightness-125",
                                   isCanceled && "border-dashed opacity-70"
                                 )}
                               >
@@ -426,7 +445,7 @@ export default function MonthlyCalendar({
                                 >
                                   {session.timeLabel}
                                 </div>
-                                {isMakeup || isCanceled ? (
+                                {isMakeup || isCanceled || absenceCount ? (
                                   <div className="mt-1 flex flex-wrap gap-1 text-[9px] font-bold tracking-wide uppercase no-underline">
                                     {isMakeup ? <span>Makeup</span> : null}
                                     {isCanceled ? (
@@ -434,9 +453,14 @@ export default function MonthlyCalendar({
                                         Canceled
                                       </span>
                                     ) : null}
+                                    {absenceCount ? (
+                                      <span className="text-amber-800 dark:text-amber-300">
+                                        {absenceCount === 1 ? "Absence reported" : `${absenceCount} absences`}
+                                      </span>
+                                    ) : null}
                                   </div>
                                 ) : null}
-                              </div>
+                              </SessionChip>
                             )
                           })}
                         </div>

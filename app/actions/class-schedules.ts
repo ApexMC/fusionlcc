@@ -2,10 +2,14 @@
 
 import { revalidatePath } from "next/cache"
 
+import { logActivity } from "@/lib/account/activity-log"
+import { isMissingColumnError } from "@/lib/account/schema-errors"
 import { getAccountSession, requireAdminSession } from "@/lib/account/auth"
+import { fetchAllRows } from "@/lib/account/pagination"
 import { sendContactEmail } from "@/lib/contact/email"
 import { normalizeLocalTime } from "@/lib/local_time"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { getAccountUrl } from "@/lib/site_url"
 
 type ActionResult = {
   ok: boolean
@@ -67,20 +71,6 @@ function formatSeason(value: string | null | undefined) {
   }
 
   return normalized.charAt(0).toUpperCase() + normalized.slice(1)
-}
-
-function getAccountUrl() {
-  const configuredUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim()
-
-  if (configuredUrl) {
-    return `${configuredUrl.replace(/\/$/, "")}/account`
-  }
-
-  if (process.env.VERCEL_URL) {
-    return `https://${process.env.VERCEL_URL}/account`
-  }
-
-  return "https://fusionlcc.com/account"
 }
 
 function getErrorMessage(error: unknown) {
@@ -147,18 +137,27 @@ async function getScheduleSeason(seasonId: string) {
 
 async function getParentNotificationEmails() {
   const supabase = createAdminClient()
-  const { data, error } = await supabase.from("Parents").select("email")
+  let parentRows: ParentEmailRow[]
 
-  if (error) {
+  // Page through every parent: a single select stops at the API row limit,
+  // which would silently leave the remaining families out of the notice.
+  try {
+    parentRows = await fetchAllRows<ParentEmailRow>((from, to) =>
+      supabase
+        .from("Parents")
+        .select("email", { count: from === 0 ? "exact" : undefined })
+        .order("parent_id", { ascending: true })
+        .range(from, to)
+    )
+  } catch (error) {
     return {
       ok: false as const,
-      message: error.message,
+      message: error instanceof Error ? error.message : "Parent emails could not be loaded.",
       parentEmails: [],
     }
   }
 
   const parentEmailsByAddress = new Map<string, string>()
-  const parentRows = (data ?? []) as ParentEmailRow[]
 
   parentRows.forEach((parent) => {
     const parentEmail = parent.email?.trim()
@@ -280,7 +279,15 @@ export async function activateScheduleSeason(
   )
 
   if (rpcError) {
-    throw new Error(`Unable to switch season: ${rpcError.message}`)
+    // The active flags above already changed, so refresh the views. Return
+    // the reason instead of throwing: thrown action errors are redacted in
+    // production and the admin would only see a generic failure.
+    revalidateClassSchedulePaths()
+
+    return {
+      ok: false,
+      message: `Unable to switch season: ${rpcError.message}`,
+    }
   }
 
   const noticeResult = await sendScheduleSeasonChangeNotice(
@@ -318,6 +325,7 @@ export async function saveClassSchedule({
   startTime,
   endTime,
   isActive,
+  capacity,
 }: {
   scheduleId?: string | null
   classId: string
@@ -326,8 +334,19 @@ export async function saveClassSchedule({
   startTime: string
   endTime: string
   isActive: boolean
+  /** Maximum enrolled athletes; empty for no limit. */
+  capacity?: string | number | null
 }): Promise<ActionResult> {
-  requireAdminSession(await getAccountSession())
+  const actor = requireAdminSession(await getAccountSession())
+  const capacityText = capacity === null || capacity === undefined ? "" : String(capacity).trim()
+  const normalizedCapacity = capacityText ? Number(capacityText) : null
+
+  if (normalizedCapacity !== null && (!Number.isInteger(normalizedCapacity) || normalizedCapacity < 1 || normalizedCapacity > 500)) {
+    return {
+      ok: false,
+      message: "Capacity must be a whole number from 1 to 500, or empty for no limit.",
+    }
+  }
 
   const normalizedDay = dayOfWeek.trim().toLowerCase()
   const normalizedStartTime = normalizeLocalTime(startTime)
@@ -385,13 +404,27 @@ export async function saveClassSchedule({
     is_active: isActive,
   }
   const supabase = createAdminClient()
-  const mutation = scheduleId
-    ? supabase
-        .from("ClassSchedules")
-        .update(payload)
-        .eq("schedule_id", scheduleId)
-    : supabase.from("ClassSchedules").insert(payload)
-  const { error } = await mutation
+  const save = (values: typeof payload & { capacity?: number | null }) =>
+    scheduleId
+      ? supabase
+          .from("ClassSchedules")
+          .update(values)
+          .eq("schedule_id", scheduleId)
+          .select("schedule_id")
+          .maybeSingle<{ schedule_id: string | number }>()
+      : supabase
+          .from("ClassSchedules")
+          .insert(values)
+          .select("schedule_id")
+          .maybeSingle<{ schedule_id: string | number }>()
+  let { data: saved, error } = await save({ ...payload, capacity: normalizedCapacity })
+
+  // Before the capacity migration, save the rest and say capacity was skipped.
+  let capacitySkipped = false
+  if (error && isMissingColumnError(error)) {
+    capacitySkipped = normalizedCapacity !== null
+    ;({ data: saved, error } = await save(payload))
+  }
 
   if (error) {
     return {
@@ -400,7 +433,23 @@ export async function saveClassSchedule({
     }
   }
 
+  await logActivity({
+    actorUserId: actor.userId,
+    action: scheduleId ? "class_schedule.updated" : "class_schedule.created",
+    entityType: "class_schedule",
+    entityId: saved?.schedule_id ?? scheduleId ?? null,
+    summary: `${scheduleId ? "Updated" : "Added"} a ${normalizedDay} class schedule (${normalizedStartTime}–${normalizedEndTime})${normalizedCapacity ? `, capacity ${normalizedCapacity}` : ""}`,
+    details: { classId, seasonId: normalizedSeasonId, isActive, capacity: normalizedCapacity },
+  })
+
   revalidateClassSchedulePaths()
+
+  if (capacitySkipped) {
+    return {
+      ok: true,
+      message: "Schedule saved. Capacity was not saved: apply the dashboard migration first.",
+    }
+  }
 
   return {
     ok: true,
@@ -411,7 +460,7 @@ export async function saveClassSchedule({
 export async function deleteClassSchedule(
   scheduleId: string
 ): Promise<ActionResult> {
-  requireAdminSession(await getAccountSession())
+  const session = requireAdminSession(await getAccountSession())
 
   if (!scheduleId.trim()) {
     return {
@@ -435,6 +484,14 @@ export async function deleteClassSchedule(
       message: error.message,
     }
   }
+
+  await logActivity({
+    actorUserId: session.userId,
+    action: "class_schedule.archived",
+    entityType: "class_schedule",
+    entityId: scheduleId,
+    summary: "Deleted (archived) a class schedule",
+  })
 
   revalidateClassSchedulePaths()
 

@@ -9,6 +9,7 @@ import {
 } from "@/lib/account/auth"
 import { getDateKeyInTimeZone } from "@/lib/date_keys"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { logAdminResult } from "@/lib/account/activity-log"
 
 type ActionResult = {
   ok: boolean
@@ -314,7 +315,7 @@ export async function updateCoachTimeClockEntry({
   }
 }
 
-export async function updateCoachTimeClockEntryStatus({
+async function updateCoachTimeClockEntryStatusAction({
   entryId,
   status,
 }: {
@@ -407,4 +408,8 @@ export async function updateCoachTimeClockEntryStatus({
       session.roles.includes("owner") ? "owner" : "admin"
     }.`,
   }
+}
+
+export async function updateCoachTimeClockEntryStatus(...args: Parameters<typeof updateCoachTimeClockEntryStatusAction>) {
+  return logAdminResult(await updateCoachTimeClockEntryStatusAction(...args), () => ({ action: `time_clock.${args[0].status}`, entityType: "time_clock", entityId: args[0].entryId, summary: `Marked time entry #${args[0].entryId} ${args[0].status}` }))
 }

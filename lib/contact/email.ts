@@ -35,10 +35,15 @@ export function formatFamilyContactLines(parent: FamilyContact | null | undefine
   ]
 }
 
+// Empty lists become undefined so the default inbox fallback and the
+// "no recipients" check below still apply.
 function compactRecipients(value: string | string[] | null | undefined) {
-  return Array.isArray(value)
-    ? value.map((item) => item.trim()).filter(Boolean)
-    : value?.trim() || undefined
+  if (!Array.isArray(value)) {
+    return value?.trim() || undefined
+  }
+
+  const recipients = value.map((item) => item.trim()).filter(Boolean)
+  return recipients.length ? recipients : undefined
 }
 
 export async function sendContactEmail({

@@ -17,6 +17,39 @@ import { sundayFirstWeekdayOptions as days } from "@/lib/scheduling"
 import { Button } from "@/components/ui/button"
 import { ArrowLeft } from "lucide-react"
 import Link from "next/link"
+import type { Metadata } from "next"
+import { cache } from "react"
+import { pageMetadata, truncateDescription } from "@/lib/site"
+
+// Dedupe the class lookup between generateMetadata and the page render.
+const getClass = cache(getPublicClassBySlug)
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ className: string }>
+}): Promise<Metadata> {
+  const { className } = await params
+  const classData = await getClass(className)
+
+  if (!classData) {
+    return { title: "Class Not Found", robots: { index: false } }
+  }
+
+  const { classRecord } = classData
+  const price = classRecord.price ? ` $${classRecord.price}/month.` : ""
+  const fallback = `Weekly class times for ${classRecord.className} at Limitless Cheer & Gymnastics in Tell City, IN.${price} Register online.`
+
+  return pageMetadata({
+    title: `${classRecord.className} Class Schedule`,
+    description: classRecord.description
+      ? truncateDescription(
+          `${classRecord.className} in Tell City, IN:${price} ${classRecord.description}`
+        )
+      : fallback,
+    path: `/classes/${classRecord.slug}/schedule`,
+  })
+}
 
 function buildWeeklyRows(schedules: PublicClassSchedule[]) {
   const timesByDay = new Map<string, string[]>(
@@ -49,7 +82,7 @@ export default async function ClassSchedule({
   params: Promise<{ className: string }>
 }) {
   const { className } = await params
-  const classData = await getPublicClassBySlug(className)
+  const classData = await getClass(className)
 
   if (!classData) {
     return notFound()

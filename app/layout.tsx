@@ -9,16 +9,31 @@ import { Analytics } from '@vercel/analytics/next';
 import { SpeedInsights } from '@vercel/speed-insights/next';
 import { ToastProvider } from "@/components/ui/toast";
 import { getAnnouncements } from "@/lib/announcements";
+import type { Metadata, Viewport } from "next";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 const inter = Inter({ subsets: ["latin"] });
 
-export const metadata = {
-  title: "Limitless Cheer & Gymnastics",
-  description: "Limitless Cheer & Gymnastics, a premier cheerleading and gymnastics gym located in the heart of Tell City.",
-  applicationName: "Limitless Cheer & Gymnastics",
+export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: `${SITE_NAME} | Tell City, IN`,
+    template: `%s | ${SITE_NAME}`,
+  },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
   authors: [{ name: "Limitless Cheer & Gymnastics LLC" }],
-  metadataBase: new URL("https://fusionlcc.com"),
+  openGraph: {
+    type: "website",
+    siteName: SITE_NAME,
+    locale: "en_US",
+    title: `${SITE_NAME} | Tell City, IN`,
+    description: SITE_DESCRIPTION,
+  },
+  twitter: {
+    card: "summary_large_image",
+  },
   icons: {
     icon: [
       { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
@@ -27,6 +42,10 @@ export const metadata = {
     apple: "/apple-touch-icon.png",
   },
   manifest: "/manifest.json",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#9217cf",
 };
 
 export default async function RootLayout({

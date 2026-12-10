@@ -91,7 +91,11 @@ export type CustomerBillingData = {
   subscriptions: BillingSubscription[]
   invoicePages: BillingInvoicePage[]
   creditPages: BillingCreditPage[]
+  /** False when invoice and credit history should be loaded on demand. */
+  historyLoaded: boolean
   canAddPaymentMethod: boolean
+  /** What the signed-in family member may do (authorized accounts may be limited). */
+  access: { canPay: boolean; canManage: boolean }
 }
 
 export function isEndedSubscription(status: string) {

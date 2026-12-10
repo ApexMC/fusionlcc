@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { CreditCard, Download, FileText, LoaderCircle, Plus, RefreshCw, Wallet } from "lucide-react"
+import { CreditCard, Download, FileSpreadsheet, FileText, LoaderCircle, Plus, Printer, ReceiptText, RefreshCw, Wallet } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -11,7 +11,7 @@ import { BillingPaymentForm } from "@/components/account/billing_payment_form"
 import { ParentCreditHistory } from "@/components/account/parent_credit_history"
 import { formatBillingMoney, isEndedSubscription } from "@/lib/account/customer-billing-types"
 import type { BillingCreditPage, BillingInvoice, BillingInvoiceDetail, BillingInvoicePage, BillingSubscription, CustomerBillingData } from "@/lib/account/customer-billing-types"
-import { organizationTimeZone } from "@/lib/date_keys"
+import { getDateKeyInTimeZone, organizationTimeZone } from "@/lib/date_keys"
 
 async function billingRequest<T>(query = "", body?: Record<string, string>): Promise<T> {
   const response = await fetch(`/api/account/billing${query}`, {
@@ -49,15 +49,45 @@ export function ParentBilling() {
   const [confirmation, setConfirmation] = React.useState<Confirmation | null>(null)
   const [invoice, setInvoice] = React.useState<BillingInvoiceDetail | null>(null)
   const [cardSetup, setCardSetup] = React.useState<{ clientSecret: string; publishableKey: string; stripeAccount: string; label: string } | null>(null)
+  const [invoicesLoaded, setInvoicesLoaded] = React.useState(false)
+  const [creditsLoaded, setCreditsLoaded] = React.useState(false)
   const { toast } = useToast()
+
+  // The summary loads first; invoice and credit history load when opened, then
+  // stay in sync on refresh.
+  const loadHistory = React.useCallback(async (kind: "invoices" | "credits", customers: CustomerBillingData["customers"]) => {
+    const pages = await Promise.all(customers.map(customer => kind === "invoices"
+      ? billingRequest<BillingInvoicePage>(`?customerId=${encodeURIComponent(customer.id)}`)
+      : billingRequest<BillingCreditPage>(`?history=credits&customerId=${encodeURIComponent(customer.id)}`)))
+    setData(current => current ? kind === "invoices"
+      ? { ...current, invoicePages: pages as BillingInvoicePage[] }
+      : { ...current, creditPages: pages as BillingCreditPage[] } : current)
+    if (kind === "invoices") setInvoicesLoaded(true)
+    else setCreditsLoaded(true)
+  }, [])
 
   const load = React.useCallback(async () => {
     setLoading(true)
     setError(null)
-    try { setData(await billingRequest<CustomerBillingData>()) }
+    try {
+      const summary = await billingRequest<CustomerBillingData>()
+      setData(summary)
+      await Promise.all([
+        invoicesLoaded ? loadHistory("invoices", summary.customers) : null,
+        creditsLoaded ? loadHistory("credits", summary.customers) : null,
+      ])
+    }
     catch (err) { setError(err instanceof Error ? err.message : "Billing could not be loaded.") }
     finally { setLoading(false) }
-  }, [])
+  }, [creditsLoaded, invoicesLoaded, loadHistory])
+
+  async function openHistory(kind: "invoices" | "credits") {
+    if (!data || busy) return
+    setBusy(`history:${kind}`)
+    try { await loadHistory(kind, data.customers) }
+    catch (err) { showError(err) }
+    finally { setBusy(null) }
+  }
   React.useEffect(() => {
     let disposed = false
     void billingRequest<CustomerBillingData>().then(result => { if (!disposed) setData(result) })
@@ -135,6 +165,8 @@ export function ParentBilling() {
   const subscriptions = data?.subscriptions.filter(subscription => isEndedSubscription(subscription.status) === history) ?? []
   const invoices = data?.invoicePages.flatMap(page => page.invoices).sort((a, b) => b.created - a.created) ?? []
   const activeCount = data?.subscriptions.filter(subscription => !isEndedSubscription(subscription.status)).length ?? 0
+  const canPay = data?.access.canPay ?? false
+  const canManage = data?.access.canManage ?? false
   const historyCount = (data?.subscriptions.length ?? 0) - activeCount
 
   return (
@@ -169,16 +201,17 @@ export function ParentBilling() {
                   {subscription.cancelAtPeriodEnd ? <p className="text-sm text-amber-700 dark:text-amber-300">Cancellation scheduled</p> : null}
                   {subscription.paymentMethodId ? <p className="text-xs text-muted-foreground">Payment method: {paymentMethodLabel(data, subscription)}</p> : null}
                 </div>
-                {!history && subscription.canManage ? <Button size="sm" variant="outline" disabled={Boolean(busy) || loading || Boolean(error)} onClick={() => changeSubscription(subscription)}>{subscription.cancelAtPeriodEnd ? "Keep subscription" : subscription.kind === "cheer" ? "Cancel tuition & fees" : "Cancel subscription"}</Button> : null}
+                {!history && subscription.canManage && canManage ? <Button size="sm" variant="outline" disabled={Boolean(busy) || loading || Boolean(error)} onClick={() => changeSubscription(subscription)}>{subscription.cancelAtPeriodEnd ? "Keep subscription" : subscription.kind === "cheer" ? "Cancel tuition & fees" : "Cancel subscription"}</Button> : null}
               </div>
               {!history && !subscription.canManage ? <p className="mt-2 text-xs text-muted-foreground">Contact us to make changes to this subscription.</p> : null}
+              {!history && subscription.canManage && !canManage ? <p className="mt-2 text-xs text-muted-foreground">Ask the primary parent to change this subscription.</p> : null}
             </div>)}
             {subscriptions.some(subscription => subscription.kind === "cheer") ? <p className="text-xs text-muted-foreground">Cheer tuition and fees are billed separately. Cancelling a cheer enrollment applies to both subscriptions at their respective period ends.</p> : null}
             {!history && subscriptions.length ? <p className="text-xs text-muted-foreground">Listed prices are before any discounts, credits, or taxes. Your invoices show the amounts charged.</p> : null}
           </CardContent>
         </Card>
 
-        <ParentCreditHistory customers={data.customers} pages={data.creditPages} disabled={Boolean(busy) || loading || Boolean(error)} busy={busy} onMore={page => void moreCredits(page)} onInvoice={id => void viewInvoice({ id })} />
+        <ParentCreditHistory customers={data.customers} pages={data.creditPages} historyLoaded={creditsLoaded || data.historyLoaded} disabled={Boolean(busy) || loading || Boolean(error)} busy={busy} onLoadHistory={() => void openHistory("credits")} onMore={page => void moreCredits(page)} onInvoice={id => void viewInvoice({ id })} />
 
         <Card className="@container/billing-card min-h-0 max-h-[32rem] rounded-lg bg-white dark:bg-black">
           <CardHeader className="shrink-0"><CardTitle className="flex items-center gap-2 text-lg"><CreditCard className="size-4" />Payment methods</CardTitle></CardHeader>
@@ -187,18 +220,19 @@ export function ParentBilling() {
             {data.customers.map(customer => <div key={customer.id} className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0"><h3 className="text-sm font-semibold">{customer.label}</h3>{customer.email ? <p className="break-all text-xs text-muted-foreground">{customer.email}</p> : null}</div>
-                <Button size="sm" variant="outline" disabled={Boolean(busy) || loading || Boolean(error) || !data.canAddPaymentMethod} onClick={() => void addCard(customer.id, customer.label)}><Plus />Add card</Button>
+                {canPay ? <Button size="sm" variant="outline" disabled={Boolean(busy) || loading || Boolean(error) || !data.canAddPaymentMethod} onClick={() => void addCard(customer.id, customer.label)}><Plus />Add card</Button> : null}
               </div>
               {!customer.methods.length ? <Empty>No saved payment methods.</Empty> : null}
               {customer.methods.map(method => <div key={method.id} className="flex flex-col justify-between gap-3 rounded-lg border bg-background p-3 @lg/billing-card:flex-row @lg/billing-card:items-center">
                 <div className="space-y-1"><div className="flex flex-wrap items-center gap-2"><span className="text-sm font-medium capitalize">{method.label}{method.last4 ? ` •••• ${method.last4}` : ""}</span>{method.isDefault ? <Badge variant="success">Default</Badge> : method.inUse ? <Badge variant="outline">Used by subscription</Badge> : null}</div>{method.expiry ? <p className="text-xs text-muted-foreground">Expires {method.expiry}</p> : null}</div>
-                <div className="flex flex-wrap gap-2">
+                {canPay ? <div className="flex flex-wrap gap-2">
                   {!method.isDefault || customer.methods.some(item => item.inUse && !item.isDefault) ? <Button variant="outline" size="sm" disabled={Boolean(busy) || loading || Boolean(error)} onClick={() => setConfirmation({ title: "Change default payment method?", description: "This payment method will be used for future invoices and all current subscriptions on this billing account.", label: "Make default", body: { action: "default", customerId: customer.id, methodId: method.id } })}>Make default</Button> : null}
                   <Button variant="ghost" size="sm" disabled={method.isDefault || method.inUse || Boolean(busy) || loading || Boolean(error)} onClick={() => setConfirmation({ title: "Remove payment method?", description: "This saved payment method will be removed from your billing account.", label: "Remove payment method", body: { action: "remove", customerId: customer.id, methodId: method.id } })}>Remove</Button>
-                </div>
+                </div> : null}
               </div>)}
             </div>)}
-            {data.customers.length && !data.canAddPaymentMethod ? <p className="text-sm text-muted-foreground">Adding cards is not available yet. Please contact us to add a payment method.</p> : null}
+            {data.customers.length && !canPay ? <p className="text-sm text-muted-foreground">Your family access is view only. Ask the primary parent to update payment methods.</p> : null}
+            {data.customers.length && canPay && !data.canAddPaymentMethod ? <p className="text-sm text-muted-foreground">Adding cards is not available yet. Please contact us to add a payment method.</p> : null}
             {data.customers.some(customer => customer.methods.length) ? <p className="text-xs text-muted-foreground">Set another card as default before removing a payment method used by a subscription.</p> : null}
           </CardContent>
         </Card>
@@ -206,7 +240,10 @@ export function ParentBilling() {
         <Card className="@container/billing-card min-h-0 max-h-[32rem] rounded-lg bg-white dark:bg-black">
           <CardHeader className="shrink-0"><CardTitle className="flex items-center gap-2 text-lg"><FileText className="size-4" />Invoice history</CardTitle></CardHeader>
           <CardContent tabIndex={0} role="region" aria-label="Invoice history" className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain outline-none [scrollbar-gutter:stable] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-            {!invoices.length ? <Empty>No invoices yet.</Empty> : null}
+            {!invoicesLoaded && !data.historyLoaded ? <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+              <p>Invoices load when you need them so billing opens faster.</p>
+              <Button size="sm" variant="outline" disabled={Boolean(busy) || loading || !data.customers.length} onClick={() => void openHistory("invoices")}>{busy === "history:invoices" ? <LoaderCircle className="animate-spin" /> : <FileText />}Show invoices</Button>
+            </div> : !invoices.length ? <Empty>No invoices yet.</Empty> : null}
             {invoices.map(record => <div key={record.id} className="flex flex-col justify-between gap-3 rounded-lg border bg-background p-4 @lg/billing-card:flex-row @lg/billing-card:items-center">
               <div className="space-y-1"><div className="flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold">{record.number ?? "Draft invoice"}</h3><BillingStatus status={record.status} /></div><p className="text-xs text-muted-foreground">{date(record.created)}{data.customers.length > 1 ? ` · ${data.customers.find(customer => customer.id === record.customerId)?.label}` : ""}</p><p className="text-sm font-medium">{formatBillingMoney(record.total, record.currency)}{record.amountRemaining > 0 ? <span className="ml-2 font-normal text-amber-700 dark:text-amber-300">{formatBillingMoney(record.amountRemaining, record.currency)} remaining</span> : null}</p></div>
               <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void viewInvoice(record)}>{busy === record.id ? <LoaderCircle className="animate-spin" /> : <FileText />}View breakdown</Button>{record.pdfUrl ? <Button asChild variant="ghost" size="sm"><a href={record.pdfUrl} target="_blank" rel="noopener noreferrer"><Download />PDF</a></Button> : null}</div>
@@ -215,6 +252,7 @@ export function ParentBilling() {
           </CardContent>
         </Card>
       </div> : null}
+      {data?.customers.length ? <YearEndStatement /> : null}
 
       <Dialog open={Boolean(confirmation)} onOpenChange={open => { if (!open && !busy) setConfirmation(null) }}>
         <DialogContent><DialogHeader><DialogTitle>{confirmation?.title}</DialogTitle><DialogDescription>{confirmation?.description}</DialogDescription></DialogHeader>
@@ -227,7 +265,7 @@ export function ParentBilling() {
             <BillingStatus status={invoice.status} />
             <div className="divide-y rounded-lg border px-3">{invoice.lines.map(line => <div key={line.id} className="flex justify-between gap-4 py-3 text-sm"><div><p>{line.description}</p><p className="mt-1 text-xs text-muted-foreground">{date(line.periodStart)} – {date(line.periodEnd)}{line.quantity && line.quantity > 1 ? ` · Quantity ${line.quantity}` : ""}</p></div><span className="shrink-0 font-medium">{formatBillingMoney(line.amount, invoice.currency)}</span></div>)}</div>
             <dl className="space-y-2 text-sm"><Amount label="Subtotal" amount={invoice.subtotal} currency={invoice.currency} />{invoice.discount ? <Amount label="Discounts" amount={-invoice.discount} currency={invoice.currency} /> : null}{invoice.tax ? <Amount label="Tax" amount={invoice.tax} currency={invoice.currency} /> : null}<Amount label="Invoice total" amount={invoice.total} currency={invoice.currency} />{invoice.startingBalance ? <Amount label={invoice.startingBalance < 0 ? "Account credit" : "Previous balance"} amount={invoice.startingBalance} currency={invoice.currency} /> : null}{invoice.creditNotes ? <Amount label="Credit notes" amount={-invoice.creditNotes} currency={invoice.currency} /> : null}<Amount label="Amount paid" amount={invoice.amountPaid} currency={invoice.currency} /><div className="border-t pt-2 font-semibold"><Amount label="Amount remaining" amount={invoice.amountRemaining} currency={invoice.currency} /></div></dl>
-            <DialogFooter>{invoice.pdfUrl ? <Button asChild variant="outline"><a href={invoice.pdfUrl} target="_blank" rel="noopener noreferrer"><Download />Download PDF</a></Button> : null}{invoice.paymentUrl ? <Button asChild><a href={invoice.paymentUrl} target="_blank" rel="noopener noreferrer">Pay outstanding invoice</a></Button> : null}</DialogFooter>
+            <DialogFooter>{invoice.pdfUrl ? <Button asChild variant="outline"><a href={invoice.pdfUrl} target="_blank" rel="noopener noreferrer"><Download />Download PDF</a></Button> : null}{invoice.paymentUrl && canPay ? <Button asChild><a href={invoice.paymentUrl} target="_blank" rel="noopener noreferrer">Pay outstanding invoice</a></Button> : null}</DialogFooter>
           </> : null}
         </DialogContent>
       </Dialog>
@@ -254,4 +292,30 @@ function Amount({ label, amount, currency }: { label: string; amount: number; cu
 function paymentMethodLabel(data: CustomerBillingData, subscription: BillingSubscription) {
   const method = data.customers.find(customer => customer.id === subscription.customerId)?.methods.find(item => item.id === subscription.paymentMethodId)
   return method ? `${method.label}${method.last4 ? ` •••• ${method.last4}` : ""}` : "Saved payment method"
+}
+
+function YearEndStatement() {
+  const currentYear = Number(getDateKeyInTimeZone().slice(0, 4))
+  const years = Array.from({ length: Math.min(4, currentYear - 2023) }, (_, index) => currentYear - index)
+  const [year, setYear] = React.useState(years[1] ?? currentYear)
+  const href = (format: "csv" | "html") => `/api/account/billing/statement?year=${year}&format=${format}`
+
+  return <Card className="rounded-lg bg-white dark:bg-black">
+    <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className="space-y-1">
+        <CardTitle className="flex items-center gap-2 text-lg"><ReceiptText className="size-4" />Year-end payment statement</CardTitle>
+        <p className="text-sm text-muted-foreground">Payments made during the year, totaled per athlete, for taxes or an FSA claim.</p>
+      </div>
+      <label className="flex items-center gap-2 text-sm">
+        <span className="text-muted-foreground">Year</span>
+        <select className="h-8 rounded-lg border border-input bg-background px-2 text-sm" value={year} onChange={event => setYear(Number(event.target.value))}>
+          {years.map(option => <option key={option} value={option}>{option}{option === currentYear ? " (to date)" : ""}</option>)}
+        </select>
+      </label>
+    </CardHeader>
+    <CardContent className="flex flex-wrap gap-2">
+      <Button asChild variant="outline" size="sm"><a href={href("html")} target="_blank" rel="noopener noreferrer"><Printer />Printable statement (PDF)</a></Button>
+      <Button asChild variant="outline" size="sm"><a href={href("csv")} download><FileSpreadsheet />Download CSV</a></Button>
+    </CardContent>
+  </Card>
 }

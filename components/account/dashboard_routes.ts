@@ -3,6 +3,7 @@ import {
   CalendarDays,
   ClipboardCheck,
   Clock,
+  History,
   Megaphone,
   UserRoundCog,
   UserRound,
@@ -63,10 +64,16 @@ export const adminDashboardRoutes = {
     icon: BarChart3,
   },
   announcements: {
-    title: "Announcements",
-    description: "Create and manage messages shown in the site-wide banner.",
+    title: "Announcements & Messages",
+    description: "Manage the site-wide banner and email families by class, team, or payment status.",
     href: "/account/admin/announcements",
     icon: Megaphone,
+  },
+  activity: {
+    title: "Activity Log",
+    description: "See who approved, changed, refunded, or messaged what, and when.",
+    href: "/account/admin/activity",
+    icon: History,
   },
 } satisfies Record<string, DashboardNavItem>
 

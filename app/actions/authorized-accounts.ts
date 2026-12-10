@@ -2,11 +2,16 @@
 
 import { revalidatePath } from "next/cache"
 
-import { getAccountSession, getParentForUser, requirePrimaryParentSession } from "@/lib/account/auth"
+import { familyAccessLevels, getAccountSession, getParentForUser, requirePrimaryParentSession, type FamilyAccessLevel } from "@/lib/account/auth"
+import { isMissingSchemaError } from "@/lib/account/schema-errors"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 type ActionResult = { ok: boolean; message: string }
-type AccountPayload = { firstName: string; lastName: string; email: string; phone: string; password: string }
+type AccountPayload = { firstName: string; lastName: string; email: string; phone: string; password: string; accessLevel?: FamilyAccessLevel }
+
+function parseAccessLevel(value: unknown): FamilyAccessLevel | null {
+  return familyAccessLevels.find((level) => level === value) ?? null
+}
 
 export async function createAuthorizedAccount(payload: AccountPayload): Promise<ActionResult> {
   const session = requirePrimaryParentSession(await getAccountSession())
@@ -35,9 +40,16 @@ export async function createAuthorizedAccount(payload: AccountPayload): Promise<
       .select("user_id").eq("user_id", createdUserId).eq("role", "parent").maybeSingle()
     if (membershipError || !membership) throw new Error("The new account's parent access could not be confirmed.")
 
-    const { data: link, error: linkError } = await admin.from("AuthorizedAccounts")
-      .insert({ primary_user_id: session.userId, authorized_user_id: createdUserId })
+    const accessLevel = parseAccessLevel(payload.accessLevel) ?? "pay"
+    let { data: link, error: linkError } = await admin.from("AuthorizedAccounts")
+      .insert({ primary_user_id: session.userId, authorized_user_id: createdUserId, access_level: accessLevel })
       .select("account_id").single()
+    // Before the access-level migration, links are created with full access.
+    if (linkError && isMissingSchemaError(linkError)) {
+      ;({ data: link, error: linkError } = await admin.from("AuthorizedAccounts")
+        .insert({ primary_user_id: session.userId, authorized_user_id: createdUserId })
+        .select("account_id").single())
+    }
     if (linkError || !link) throw new Error(linkError?.message ?? "Family access could not be assigned.")
   } catch (error) {
     if (createdUserId) {
@@ -66,4 +78,22 @@ export async function revokeAuthorizedAccount(accountId: string): Promise<Action
   if (error || !data) return { ok: false, message: error?.message ?? "Authorized account was not found on your family account." }
   revalidatePath("/account")
   return { ok: true, message: "Access to your family account has been removed." }
+}
+
+export async function updateAuthorizedAccountAccess(accountId: string, accessLevel: FamilyAccessLevel): Promise<ActionResult> {
+  const session = requirePrimaryParentSession(await getAccountSession())
+  if (!/^\d+$/.test(accountId)) return { ok: false, message: "Choose an authorized account." }
+  const level = parseAccessLevel(accessLevel)
+  if (!level) return { ok: false, message: "Choose an access level." }
+  const admin = createAdminClient()
+  const { data, error } = await admin.from("AuthorizedAccounts").update({ access_level: level })
+    .eq("account_id", accountId).eq("primary_user_id", session.userId)
+    .select("account_id").maybeSingle()
+  if (error) {
+    return { ok: false, message: isMissingSchemaError(error)
+      ? "Access levels are not set up yet. Please contact the gym." : error.message }
+  }
+  if (!data) return { ok: false, message: "Authorized account was not found on your family account." }
+  revalidatePath("/account")
+  return { ok: true, message: "Access level updated. It applies the next time they load a page." }
 }

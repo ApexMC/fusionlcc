@@ -1,6 +1,41 @@
 import Image from "next/image";
 import { notFound } from "next/navigation";
-import { getTeamMember } from "@/components/team/team";
+import { getTeamMember, team } from "@/components/team/team";
+import type { Metadata } from "next";
+import { pageMetadata, truncateDescription } from "@/lib/site";
+
+export function generateStaticParams() {
+  return team.map((member) => ({ slug: member.slug }));
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const member = getTeamMember(slug);
+
+  if (!member) {
+    return { title: "Staff Member Not Found", robots: { index: false } };
+  }
+
+  const intro = `${member.name}, ${member.title} at Limitless Cheer & Gymnastics in Tell City, IN.`;
+  const metadata = pageMetadata({
+    title: `${member.name}, ${member.title}`,
+    description: truncateDescription(member.bio ? `${intro} ${member.bio}` : intro),
+    path: `/staff/${member.slug}`,
+  });
+
+  return {
+    ...metadata,
+    openGraph: {
+      ...metadata.openGraph,
+      type: "profile",
+      images: [{ url: member.img, alt: `${member.name} headshot` }],
+    },
+  };
+}
 
 export default async function TeamMemberPage({
   params,

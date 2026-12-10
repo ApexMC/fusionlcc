@@ -1,9 +1,13 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
+
+import { confirmAbsenceReports } from "@/lib/account/absences"
+import { logActivity, logAdminResult } from "@/lib/account/activity-log"
 import { getAccountSession, requireAdminSession, requireStaffSession } from "@/lib/account/auth"
 import { getCheerAttendanceData } from "@/lib/account/attendance-data"
 import { isCanceledSession, normalizeAttendanceStatus } from "@/lib/account/attendance"
+import { assertSessionInCoachScope } from "@/lib/account/coach-assignments"
 import { parseDateKeyParts } from "@/lib/date_keys"
 import { createAdminClient } from "@/lib/supabase/admin"
 
@@ -11,7 +15,7 @@ function refreshAttendance() {
   revalidatePath("/account", "layout")
 }
 
-export async function saveAttendanceSeason(input: { id?: string; name: string; startsOn: string; endsOn: string }) {
+async function saveAttendanceSeasonAction(input: { id?: string; name: string; startsOn: string; endsOn: string }) {
   requireAdminSession(await getAccountSession())
   if (!input || typeof input.name !== "string" || !input.name.trim() || input.name.trim().length > 100 || typeof input.startsOn !== "string" || typeof input.endsOn !== "string" || (input.id !== undefined && (typeof input.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.id))) || !parseDateKeyParts(input.startsOn) || !parseDateKeyParts(input.endsOn) || input.endsOn < input.startsOn) {
     return { ok: false, message: "Enter a season name and valid start and end dates." }
@@ -37,6 +41,11 @@ export async function saveCheerAttendance(input: { sessionId: string; attendance
     }
     seen.add(entry.athleteId)
   }
+  try {
+    await assertSessionInCoachScope(actor, "cheer", input.sessionId)
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "This session is not assigned to you." }
+  }
   const data = await getCheerAttendanceData()
   if (!data.ready) return { ok: false, message: "Cheer attendance setup is incomplete. Apply the attendance migration first." }
   const session = data.sessions.find((row) => row.id === input.sessionId)
@@ -54,6 +63,19 @@ export async function saveCheerAttendance(input: { sessionId: string; attendance
     reviewed_by: actor.userId, reviewed_at: reviewedAt,
   })), { onConflict: "session_id,athlete_id" })
   if (error) return { ok: false, message: "Attendance could not be saved. Refresh the roster and try again." }
+  await confirmAbsenceReports("cheer", session.id, input.attendance.map((entry) => entry.athleteId))
+  await logActivity({
+    actorUserId: actor.userId,
+    action: "attendance.saved",
+    entityType: "attendance",
+    entityId: session.id,
+    summary: `Saved cheer attendance for ${input.attendance.length} athletes (session #${session.id}, ${session.date})`,
+    details: { program: "cheer" },
+  })
   refreshAttendance()
   return { ok: true, message: "Cheer attendance saved.", reviewedAt }
+}
+
+export async function saveAttendanceSeason(...args: Parameters<typeof saveAttendanceSeasonAction>) {
+  return logAdminResult(await saveAttendanceSeasonAction(...args), () => ({ action: "attendance.season_saved", entityType: "attendance", entityId: args[0].id, summary: `Saved attendance season ${args[0].name} (${args[0].startsOn} to ${args[0].endsOn})` }))
 }

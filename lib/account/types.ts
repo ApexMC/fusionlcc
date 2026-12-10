@@ -142,6 +142,8 @@ export type EnrollmentDisplayRecord = {
   paymentStatus: string | null
   currentPeriodStart: string | null
   currentPeriodEnd: string | null
+  /** Set when a pending request was added to a full class's waitlist. */
+  waitlistedAt?: string | null
 }
 
 export type CheerEnrollmentDisplayRecord = {
@@ -362,6 +364,10 @@ export type ClassScheduleDisplayRecord = {
   athleteNames: string[]
   createdAt: string | null
   scheduleLabel: string
+  /** Maximum enrolled athletes, or null for no limit. */
+  capacity?: number | null
+  /** Pending requests waiting for a spot. */
+  waitlistCount?: number
 }
 
 export type CheerScheduleDisplayRecord = {
@@ -375,6 +381,14 @@ export type CheerScheduleDisplayRecord = {
   enrollmentCount: number
   createdAt: string | null
   scheduleLabel: string
+}
+
+/** A parent's report that an athlete will miss a session, shown to staff. */
+export type ReportedAbsence = {
+  status: "pending" | "confirmed"
+  reason: string | null
+  /** Prefilled attendance note, e.g. "Parent reported absence: sick". */
+  note: string
 }
 
 export type ClassSessionExpectedAthlete = {
@@ -394,6 +408,7 @@ export type ClassSessionExpectedAthlete = {
   attendanceNotes: string | null
   attendanceReviewedAt: string | null
   attendanceReviewedBy: string | null
+  reportedAbsence?: ReportedAbsence | null
 }
 
 export type ClassSessionDisplayRecord = {
@@ -422,6 +437,8 @@ export type CheerSessionDisplayRecord = {
   endsAt: string | null
   status: string
   type: string | null
+  /** Parent-reported absences keyed by athlete id. */
+  reportedAbsences?: Record<string, ReportedAbsence>
 }
 
 export type DeadPeriodRecord = {

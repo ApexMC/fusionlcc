@@ -3,6 +3,12 @@ import { redirect } from "next/navigation"
 import { TryoutRequestForm } from "@/components/cheer/tryout_request_form"
 import { getAccountSession } from "@/lib/account/auth"
 import { getCheerTryoutRequestData } from "@/lib/account/data"
+import type { Metadata } from "next"
+
+export const metadata: Metadata = {
+  title: "Request a Tryout",
+  robots: { index: false, follow: false },
+}
 
 export default async function RequestTryoutPage() {
   const session = await getAccountSession()

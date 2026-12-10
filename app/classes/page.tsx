@@ -5,6 +5,15 @@ import { SectionLink } from "@/components/navigation/section-link"
 import ClassCard from "@/components/classes/class_card"
 import MultiAthleteDiscountTable from "@/components/classes/multi_athlete_discount_table"
 import { getPublicClasses } from "@/lib/classes/data"
+import type { Metadata } from "next"
+import { pageMetadata } from "@/lib/site"
+
+export const metadata: Metadata = pageMetadata({
+  title: "Gymnastics & Tumbling Classes",
+  description:
+    "Gymnastics and tumbling classes for every age and skill level in Tell City, IN. See monthly prices, class times, and multi-athlete discounts, then register online.",
+  path: "/classes",
+})
 
 export default async function ClassSchedules() {
   const classes = await getPublicClasses()

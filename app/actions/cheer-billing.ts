@@ -4,13 +4,14 @@ import { revalidatePath } from "next/cache"
 
 import { getAccountSession, requireAdminSession } from "@/lib/account/auth"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { logAdminResult } from "@/lib/account/activity-log"
 
 type ActionResult = {
   ok: boolean
   message: string
 }
 
-export async function updateCheerTeamBillingConfig({
+async function updateCheerTeamBillingConfigAction({
   teamId,
   teamName,
   teamType,
@@ -92,4 +93,8 @@ export async function updateCheerTeamBillingConfig({
     ok: true,
     message: "Cheer team billing settings updated.",
   }
+}
+
+export async function updateCheerTeamBillingConfig(...args: Parameters<typeof updateCheerTeamBillingConfigAction>) {
+  return logAdminResult(await updateCheerTeamBillingConfigAction(...args), () => ({ action: args[0].teamId ? "billing.cheer_team_updated" : "billing.cheer_team_created", entityType: "billing", entityId: args[0].teamId, summary: `Saved billing setup for cheer team ${args[0].teamName}`, details: { billingDay: args[0].billingDay, tuitionPriceId: args[0].tuitionPriceId, feePriceId: args[0].feePriceId } }))
 }

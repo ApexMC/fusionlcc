@@ -70,6 +70,26 @@ type ScheduleDraft = {
   startTime: string
   endTime: string
   isActive: boolean
+  /** Empty for no limit. */
+  capacity: string
+}
+
+function formatEnrolled(schedule: ClassScheduleDisplayRecord) {
+  return schedule.capacity
+    ? `${schedule.enrollmentCount} / ${schedule.capacity}`
+    : String(schedule.enrollmentCount)
+}
+
+function CapacityBadges({ schedule }: { schedule: ClassScheduleDisplayRecord }) {
+  const full = Boolean(schedule.capacity && schedule.enrollmentCount >= schedule.capacity)
+  return (
+    <>
+      {full ? <Badge variant="warning">full</Badge> : null}
+      {schedule.waitlistCount ? (
+        <Badge variant="warning">{schedule.waitlistCount} waitlisted</Badge>
+      ) : null}
+    </>
+  )
 }
 
 const seasonStyles = {
@@ -134,6 +154,7 @@ function getDefaultDraft(
     startTime: toTimeInputValue(schedule.startTime),
     endTime: toTimeInputValue(schedule.endTime),
     isActive: schedule.isActive,
+    capacity: schedule.capacity ? String(schedule.capacity) : "",
   }
 }
 
@@ -148,6 +169,7 @@ function getBlankDraft(
     startTime: "",
     endTime: "",
     isActive: true,
+    capacity: "",
   }
 }
 
@@ -243,6 +265,7 @@ export function ClassScheduleManager({
           startTime: "",
           endTime: "",
           isActive: true,
+          capacity: "",
         }),
         ...draft,
       },
@@ -303,6 +326,7 @@ export function ClassScheduleManager({
         startTime: draft.startTime,
         endTime: draft.endTime,
         isActive: draft.isActive,
+        capacity: draft.capacity,
       })
 
       if (!result.ok) {
@@ -558,8 +582,9 @@ export function ClassScheduleManager({
                         {draft.isActive ? "active" : "inactive"}
                       </Badge>
                       <Badge variant="outline">
-                        {schedule.enrollmentCount} enrolled
+                        {formatEnrolled(schedule)} enrolled
                       </Badge>
+                      <CapacityBadges schedule={schedule} />
                     </div>
                   </div>
                   <Button
@@ -682,6 +707,22 @@ export function ClassScheduleManager({
                           />
                         </label>
                       </div>
+                      <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                        Capacity (empty for no limit)
+                        <Input
+                          type="number"
+                          min={1}
+                          max={500}
+                          inputMode="numeric"
+                          value={draft.capacity}
+                          onChange={(event) =>
+                            setDraft(schedule.scheduleId, {
+                              capacity: event.target.value,
+                            })
+                          }
+                          className="h-10"
+                        />
+                      </label>
                       <label className="flex items-center gap-2 text-sm">
                         <input
                           type="checkbox"
@@ -752,6 +793,7 @@ export function ClassScheduleManager({
               <TableHead>Start</TableHead>
               <TableHead>End</TableHead>
               <TableHead>Status</TableHead>
+              <TableHead>Capacity</TableHead>
               <TableHead className="text-center">Enrolled</TableHead>
               <TableHead className="text-right">
                 <Button
@@ -829,16 +871,33 @@ export function ClassScheduleManager({
                         </Badge>
                       </label>
                     </TableCell>
+                    <TableCell>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={500}
+                        inputMode="numeric"
+                        placeholder="No limit"
+                        aria-label={`Capacity for ${schedule.className}`}
+                        value={draft.capacity}
+                        onChange={(event) =>
+                          setDraft(schedule.scheduleId, {
+                            capacity: event.target.value,
+                          })
+                        }
+                        className="w-24"
+                      />
+                    </TableCell>
                     <TableCell className="text-center">
                       <HoverCard>
                         <HoverCardTrigger asChild>
                           <button
                             type="button"
                             className="rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-                            aria-label={`${schedule.enrollmentCount} athletes enrolled in ${schedule.className}. View roster.`}
+                            aria-label={`${schedule.enrollmentCount} athletes enrolled in ${schedule.className}${schedule.capacity ? ` of ${schedule.capacity}` : ""}. View roster.`}
                           >
                             <Badge variant="outline">
-                              {schedule.enrollmentCount}
+                              {formatEnrolled(schedule)}
                             </Badge>
                           </button>
                         </HoverCardTrigger>
@@ -903,7 +962,7 @@ export function ClassScheduleManager({
             ) : (
               <TableRow>
                 <TableCell
-                  colSpan={7}
+                  colSpan={8}
                   className="h-20 text-center text-sm text-muted-foreground"
                 >
                   No schedules are set for{" "}
@@ -979,6 +1038,26 @@ export function ClassScheduleManager({
                   />
                 </label>
               </div>
+              <label className="grid gap-1 text-sm">
+                <span className="font-medium">Capacity</span>
+                <Input
+                  type="number"
+                  min={1}
+                  max={500}
+                  inputMode="numeric"
+                  placeholder="No limit"
+                  value={newScheduleDraft.capacity}
+                  onChange={(event) =>
+                    setNewScheduleDraft((current) => ({
+                      ...current,
+                      capacity: event.target.value,
+                    }))
+                  }
+                />
+                <span className="text-xs text-muted-foreground">
+                  Requests past this number go on a waitlist.
+                </span>
+              </label>
               <label className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"

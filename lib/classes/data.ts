@@ -459,6 +459,7 @@ export async function getPublicClassBySlug(slug: string) {
     schedules: classData.schedules.filter(
       (schedule) => schedule.classId === selectedClass.classId
     ),
+    allSchedules: classData.schedules,
     classes: classData.classes,
   }
 }

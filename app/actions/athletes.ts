@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache"
 
-import { getAccountSession, getParentForUser, requireAdminSession } from "@/lib/account/auth"
+import { getAccountSession, getParentForUser, requireAdminSession, familyPermissionMessages, hasFamilyPermission } from "@/lib/account/auth"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { logAdminResult } from "@/lib/account/activity-log"
 
 type ActionResult = {
   ok: boolean
@@ -21,6 +22,7 @@ export async function saveFamilyAthlete(payload: {
 }): Promise<ActionResult> {
   const session = await getAccountSession()
   if (!session?.isParent) return { ok: false, message: "Parent access is required." }
+  if (!hasFamilyPermission(session, "manage")) return { ok: false, message: familyPermissionMessages.manage }
   const primaryUserId = session.primaryUserId ?? session.userId
   const parent = await getParentForUser(primaryUserId)
   if (!parent) return { ok: false, message: "Your family profile could not be found." }
@@ -44,7 +46,7 @@ export async function saveFamilyAthlete(payload: {
   return { ok: true, message: "Athlete saved." }
 }
 
-export async function deleteAthlete(athleteId: string): Promise<ActionResult> {
+async function deleteAthleteAction(athleteId: string): Promise<ActionResult> {
   requireAdminSession(await getAccountSession())
 
   if (!athleteId.trim()) {
@@ -73,4 +75,8 @@ export async function deleteAthlete(athleteId: string): Promise<ActionResult> {
     ok: true,
     message: "Athlete deleted.",
   }
+}
+
+export async function deleteAthlete(...args: Parameters<typeof deleteAthleteAction>) {
+  return logAdminResult(await deleteAthleteAction(...args), () => ({ action: "athlete.deleted", entityType: "athlete", entityId: args[0], summary: `Deleted athlete #${args[0]}` }))
 }

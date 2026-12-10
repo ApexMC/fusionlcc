@@ -9,6 +9,7 @@ import {
   parseDateKeyParts as parseDateParts,
   shiftDateKey,
 } from "@/lib/date_keys"
+import { logAdminResult } from "@/lib/account/activity-log"
 
 type ActionResult = {
   ok: boolean
@@ -27,7 +28,7 @@ function getMinimumDeadPeriodStartDate() {
   return shiftDateKey(getLocalDateKey(), deadPeriodLeadTimeDays)
 }
 
-export async function saveDeadPeriod({
+async function saveDeadPeriodAction({
   startsAt,
   endsAt,
 }: {
@@ -82,7 +83,7 @@ export async function saveDeadPeriod({
   }
 }
 
-export async function deleteDeadPeriod(
+async function deleteDeadPeriodAction(
   periodId: string
 ): Promise<ActionResult> {
   requireAdminSession(await getAccountSession())
@@ -116,4 +117,12 @@ export async function deleteDeadPeriod(
     ok: true,
     message: "Dead week deleted.",
   }
+}
+
+export async function saveDeadPeriod(...args: Parameters<typeof saveDeadPeriodAction>) {
+  return logAdminResult(await saveDeadPeriodAction(...args), () => ({ action: "dead_period.created", entityType: "dead_period", summary: `Added a dead week from ${args[0].startsAt} to ${args[0].endsAt}` }))
+}
+
+export async function deleteDeadPeriod(...args: Parameters<typeof deleteDeadPeriodAction>) {
+  return logAdminResult(await deleteDeadPeriodAction(...args), () => ({ action: "dead_period.deleted", entityType: "dead_period", entityId: args[0], summary: "Deleted a dead week" }))
 }

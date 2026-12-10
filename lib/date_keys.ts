@@ -115,6 +115,35 @@ export function getDateKeyStartInTimeZone(
   )
 }
 
+/**
+ * The instant a wall-clock time ("HH:MM" or "HH:MM:SS") on a calendar day
+ * occurs in the given time zone, accounting for daylight saving changes.
+ */
+export function getDateTimeInTimeZone(
+  dateKey: string,
+  timeText: string,
+  timeZone = organizationTimeZone
+) {
+  const parts = parseDateKeyParts(dateKey)
+  const time = timeText.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/)
+
+  if (!parts || !time) {
+    return null
+  }
+
+  const wallClock = Date.UTC(
+    parts.year,
+    parts.month - 1,
+    parts.day,
+    Number(time[1]),
+    Number(time[2]),
+    Number(time[3] ?? 0)
+  )
+  const firstGuess = wallClock - getTimeZoneOffsetMs(new Date(wallClock), timeZone)
+
+  return new Date(wallClock - getTimeZoneOffsetMs(new Date(firstGuess), timeZone))
+}
+
 export function dateKeyToLocalDate(dateKey: string) {
   const parts = parseDateKeyParts(dateKey)
 

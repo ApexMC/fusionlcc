@@ -43,6 +43,7 @@ export function buildCheerSessionReviewRecords(
         attendanceNotes: event.notes,
         attendanceReviewedAt: event.reviewedAt,
         attendanceReviewedBy: event.reviewedBy,
+        reportedAbsence: session.reportedAbsences?.[event.athleteId] ?? null,
       }
     }).sort((first, second) => first.athleteName.localeCompare(second.athleteName)),
     makeupAthleteOptions: [],

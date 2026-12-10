@@ -1,14 +1,14 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 
-export const metadata: Metadata = {
-  title: "Privacy Policy | Limitless Cheer & Gymnastics",
+import { pageMetadata } from "@/lib/site"
+
+export const metadata: Metadata = pageMetadata({
+  title: "Privacy Policy",
   description:
     "How Fusion - Limitless Cheer Co. collects, uses, and protects information about website visitors, families, and athletes, and how to make a privacy request.",
-  alternates: {
-    canonical: "/privacy-policy",
-  },
-}
+  path: "/privacy-policy",
+})
 
 const linkClassName =
   "rounded-sm font-medium text-purple-700 underline underline-offset-4 hover:text-purple-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-purple-500 dark:text-purple-400 dark:hover:text-purple-300"

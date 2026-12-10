@@ -7,11 +7,14 @@ import MonthlyCalendar from "@/components/classes/monthly_calendar"
 import { getPublicClassCalendarData } from "@/lib/classes/data"
 import { getDateKeyInTimeZone } from "@/lib/date_keys"
 import { Button } from "@/components/ui/button"
+import { pageMetadata } from "@/lib/site"
 
-export const metadata: Metadata = {
-  title: "Class Calendar | Limitless Cheer & Gymnastics",
-  description: "View the current monthly class calendar and scheduled closures.",
-}
+export const metadata: Metadata = pageMetadata({
+  title: "Class Calendar",
+  description:
+    "Monthly class calendar for Limitless Cheer & Gymnastics in Tell City, IN, with class sessions, cancellations, makeup dates, and scheduled gym closures.",
+  path: "/classes/calendar",
+})
 
 export default async function ClassCalendarPage() {
   await connection()

@@ -1,13 +1,17 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
+import { after } from "next/server"
 import type Stripe from "stripe"
 
-import { getAccountSession, getParentForUser, requireAdminSession } from "@/lib/account/auth"
+import { logActivity, logAdminResult } from "@/lib/account/activity-log"
+import { getScheduleCapacity, setEnrollmentWaitlisted } from "@/lib/account/capacity"
+import { getAccountSession, getParentForUser, requireAdminSession, familyPermissionMessages, hasFamilyPermission } from "@/lib/account/auth"
 import { CLASS_PAYMENT_WAIVER_CHEER_STATUSES } from "@/lib/account/parent-enrollments"
 import { formatFamilyContactLines, sendContactEmail } from "@/lib/contact/email"
 import { BLOCKED_ENROLLMENT_MESSAGE } from "@/lib/enrollments"
 import { formatLocalTime } from "@/lib/local_time"
+import { formatDay } from "@/lib/scheduling"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getStripe, getSubscriptionPeriod } from "@/lib/stripe/server"
 
@@ -149,37 +153,6 @@ function getDisplayName(
   return [firstName, lastName].filter(Boolean).join(" ").trim() || fallback
 }
 
-function formatEnrollmentDay(value: string | number | null | undefined) {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    if (value === 0 || value === 7) {
-      return "Sunday"
-    }
-
-    const days = [
-      "Monday",
-      "Tuesday",
-      "Wednesday",
-      "Thursday",
-      "Friday",
-      "Saturday",
-      "Sunday",
-    ]
-
-    return days[value - 1] ?? String(value)
-  }
-
-  const normalized = String(value ?? "").trim().toLowerCase()
-  const numericDay = Number(normalized)
-
-  if (normalized && Number.isInteger(numericDay)) {
-    return formatEnrollmentDay(numericDay)
-  }
-
-  return normalized
-    ? normalized.charAt(0).toUpperCase() + normalized.slice(1)
-    : "Unscheduled"
-}
-
 function formatEnrollmentScheduleLabel(
   schedule: EnrollmentDecisionSchedule | null
 ) {
@@ -187,7 +160,7 @@ function formatEnrollmentScheduleLabel(
     return null
   }
 
-  return `${formatEnrollmentDay(schedule.day_of_week)} ${formatLocalTime(
+  return `${formatDay(schedule.day_of_week)} ${formatLocalTime(
     schedule.start_time
   )} - ${formatLocalTime(schedule.end_time)}`
 }
@@ -591,6 +564,20 @@ async function updateEnrollmentStatus(
     }
   }
 
+  // Any decision takes the request off the waitlist.
+  if (contextResult.context.previousStatus === "pending" && nextStatus !== "pending") {
+    await setEnrollmentWaitlisted(normalizedEnrollmentId, false)
+  }
+
+  await logActivity({
+    actorUserId: session.userId,
+    action: `enrollment.${nextStatus}`,
+    entityType: "enrollment",
+    entityId: normalizedEnrollmentId,
+    summary: `Marked ${contextResult.context.athleteName}'s ${contextResult.context.className} enrollment ${nextStatus} (was ${contextResult.context.previousStatus})`,
+    details: { previousStatus: contextResult.context.previousStatus, status: nextStatus },
+  })
+
   const actor = session.roles.includes("owner") ? "owner" : "admin"
   const baseMessage = `Enrollment ${nextStatus} by ${actor}.`
   let emailMessage: string | null = null
@@ -629,7 +616,8 @@ async function updateEnrollmentStatus(
 // saved enrollment, so errors are only logged.
 async function sendEnrollmentRequestNotification(
   enrollmentId: string,
-  familyUserId: string
+  familyUserId: string,
+  waitlisted = false
 ) {
   try {
     const [contextResult, parent] = await Promise.all([
@@ -644,8 +632,9 @@ async function sendEnrollmentRequestNotification(
     const { context } = contextResult
     await sendContactEmail({
       email: parent?.email,
-      subject: `LCC New Athlete Registration: ${context.athleteName}`,
+      subject: `LCC New Athlete Registration${waitlisted ? " (waitlist)" : ""}: ${context.athleteName}`,
       message: [
+        ...(waitlisted ? ["This class is full. The request was added to the waitlist.", ""] : []),
         `Athlete Name: ${context.athleteName}`,
         `Requested Class: ${context.className}`,
         `Selected Time: ${context.scheduleLabel ?? "Not selected"}`,
@@ -675,7 +664,7 @@ export async function updateEnrollmentAdminStatus({
   return updateEnrollmentStatus(enrollmentId, status)
 }
 
-export async function createAdminEnrollment({
+async function createAdminEnrollmentAction({
   athleteId,
   parentId,
   scheduleId,
@@ -758,6 +747,7 @@ export async function createAdminEnrollment({
     .eq("athlete_id", normalizedAthleteId)
     .eq("schedule_id", normalizedScheduleId)
     .in("status", ["pending", "approved", "active"])
+    .limit(1)
     .maybeSingle()
 
   if (existingError) {
@@ -804,7 +794,7 @@ export async function createAdminEnrollment({
   }
 }
 
-export async function reassignEnrollment({
+async function reassignEnrollmentAction({
   enrollmentId,
   classId,
   scheduleId,
@@ -898,6 +888,7 @@ export async function reassignEnrollment({
       .eq("schedule_id", normalizedScheduleId)
       .neq("enrollment_id", normalizedEnrollmentId)
       .in("status", ["pending", "approved", "active"])
+      .limit(1)
       .maybeSingle()
 
     if (existingError) {
@@ -999,6 +990,10 @@ export async function selectEnrollmentScheduleSlot({
       ok: false,
       message: "You must be signed in to choose an enrollment schedule.",
     }
+  }
+
+  if (!hasFamilyPermission(session, "manage")) {
+    return { ok: false, message: familyPermissionMessages.manage }
   }
 
   const normalizedEnrollmentId = enrollmentId.trim()
@@ -1113,6 +1108,7 @@ export async function selectEnrollmentScheduleSlot({
       .eq("schedule_id", normalizedScheduleId)
       .neq("enrollment_id", normalizedEnrollmentId)
       .in("status", ["pending", "approved", "active"])
+      .limit(1)
       .maybeSingle()
 
     if (existingError) {
@@ -1170,6 +1166,10 @@ export async function requestEnrollment({
       ok: false,
       message: "You must be signed in to request an enrollment.",
     }
+  }
+
+  if (!hasFamilyPermission(session, "manage")) {
+    return { ok: false, message: familyPermissionMessages.manage }
   }
 
   const supabase = createAdminClient()
@@ -1262,16 +1262,29 @@ export async function requestEnrollment({
     }
   }
 
-  await sendEnrollmentRequestNotification(
-    String(data.enrollment_id),
-    session.primaryUserId ?? session.userId
-  )
+  // Send the staff email after responding so the family is not kept waiting
+  // on the mail server. Failures are only logged either way.
+  const enrollmentId = String(data.enrollment_id)
+  const familyUserId = session.primaryUserId ?? session.userId
+
+  // A request for a full class still goes to staff, flagged as waitlisted.
+  let waitlisted = false
+  try {
+    const capacity = await getScheduleCapacity(normalizedScheduleId)
+    waitlisted = capacity.full && (await setEnrollmentWaitlisted(enrollmentId, true))
+  } catch (capacityError) {
+    console.error("Class capacity could not be checked", capacityError)
+  }
+
+  after(() => sendEnrollmentRequestNotification(enrollmentId, familyUserId, waitlisted))
   revalidatePath("/account")
 
   return {
     ok: true,
-    message: "Your enrollment request was submitted.",
-    enrollmentId: String(data.enrollment_id),
+    message: waitlisted
+      ? "This class is full, so your request is on the waitlist. We'll approve it when a spot opens."
+      : "Your enrollment request was submitted.",
+    enrollmentId,
   }
 }
 
@@ -1285,6 +1298,10 @@ export async function cancelEnrollmentRequest(
       ok: false,
       message: "You must be signed in to cancel an enrollment request.",
     }
+  }
+
+  if (!hasFamilyPermission(session, "manage")) {
+    return { ok: false, message: familyPermissionMessages.manage }
   }
 
   const supabase = createAdminClient()
@@ -1359,7 +1376,7 @@ export async function cancelEnrollmentRequest(
   }
 }
 
-export async function updateClassBillingConfig({
+async function updateClassBillingConfigAction({
   classId,
   className,
   classType,
@@ -1435,4 +1452,16 @@ export async function updateClassBillingConfig({
     ok: true,
     message: "Class billing settings updated.",
   }
+}
+
+export async function createAdminEnrollment(...args: Parameters<typeof createAdminEnrollmentAction>) {
+  return logAdminResult(await createAdminEnrollmentAction(...args), (result) => ({ action: "enrollment.created", entityType: "enrollment", entityId: result.enrollmentId, summary: `Added a ${args[0].status} class enrollment for athlete #${args[0].athleteId} (schedule #${args[0].scheduleId})` }))
+}
+
+export async function reassignEnrollment(...args: Parameters<typeof reassignEnrollmentAction>) {
+  return logAdminResult(await reassignEnrollmentAction(...args), () => ({ action: "enrollment.reassigned", entityType: "enrollment", entityId: args[0].enrollmentId, summary: `Moved class enrollment #${args[0].enrollmentId} to schedule #${args[0].scheduleId}` }))
+}
+
+export async function updateClassBillingConfig(...args: Parameters<typeof updateClassBillingConfigAction>) {
+  return logAdminResult(await updateClassBillingConfigAction(...args), () => ({ action: args[0].classId ? "billing.class_updated" : "billing.class_created", entityType: "billing", entityId: args[0].classId, summary: `Saved billing setup for class ${args[0].className}` }))
 }

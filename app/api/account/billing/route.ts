@@ -9,7 +9,9 @@ import {
   getBillingInvoicePage,
   getCustomerBilling,
   getCustomerBillingContext,
+  requireBillingPermission,
 } from "@/lib/account/customer-billing"
+import { isCrossSiteRequest } from "@/lib/site_url"
 
 const privateHeaders = { "Cache-Control": "private, no-store" }
 
@@ -31,24 +33,26 @@ export async function GET(request: Request) {
     if (creditHistory && !customerId) throw new BillingError("Select a billing account.")
     const data = creditHistory ? await getBillingCreditPage(context, customerId!, query.get("cursor") ?? undefined) :
       invoiceId ? await getBillingInvoice(context, invoiceId) : customerId ?
-      await getBillingInvoicePage(context, customerId, query.get("cursor") ?? undefined) : await getCustomerBilling(context)
+      await getBillingInvoicePage(context, customerId, query.get("cursor") ?? undefined) :
+      await getCustomerBilling(context, { includeHistory: query.get("include") === "history" })
     return NextResponse.json(data, { headers: privateHeaders })
   } catch (error) { return failure(error) }
 }
 
 export async function POST(request: Request) {
   try {
-    const origin = request.headers.get("origin")
-    if ((origin && origin !== new URL(request.url).origin) || request.headers.get("sec-fetch-site") === "cross-site") {
+    if (isCrossSiteRequest(request)) {
       throw new BillingError("Billing changes must be made from this site.", 403)
     }
     const context = await getCustomerBillingContext()
     const body = await request.json().catch(() => null) as Record<string, unknown> | null
     const action = body?.action
     if (action === "cancel" || action === "keep") {
+      requireBillingPermission(context, "manage")
       if (typeof body?.subscriptionId !== "string" || !/^sub_[a-zA-Z0-9]+$/.test(body.subscriptionId)) throw new BillingError("Invalid subscription.")
       await changeBillingSubscription(context, body.subscriptionId, action)
     } else if (action === "setup" || action === "default" || action === "remove") {
+      requireBillingPermission(context, "pay")
       if (typeof body?.customerId !== "string") throw new BillingError("Select a billing account.")
       if (action === "setup") return NextResponse.json(await createBillingSetupIntent(context, body.customerId), { headers: privateHeaders })
       if (typeof body?.methodId !== "string" || !/^pm_[a-zA-Z0-9]+$/.test(body.methodId)) throw new BillingError("Invalid payment method.")

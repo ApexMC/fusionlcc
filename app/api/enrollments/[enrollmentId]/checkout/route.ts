@@ -1,5 +1,6 @@
-import { headers } from "next/headers"
 import { NextResponse } from "next/server"
+
+import { familyPermissionMessages, getAccountSession, hasFamilyPermission } from "@/lib/account/auth"
 
 import {
   ensureApprovedEnrollment,
@@ -13,32 +14,26 @@ import {
 import { getStripe, getNextBillingAnchorUnix } from "@/lib/stripe/server"
 import { getCheckoutConfirmationPath } from "@/lib/account/checkout-confirmation"
 import { getClassCheckoutPricing } from "@/lib/account/class-checkout"
-
-function getOrigin(fallbackPath = "/account") {
-  return async function origin() {
-    const headerList = await headers()
-    const originHeader = headerList.get("origin")
-
-    if (originHeader) {
-      return originHeader
-    }
-
-    if (process.env.NEXT_PUBLIC_SITE_URL) {
-      return process.env.NEXT_PUBLIC_SITE_URL
-    }
-
-    if (process.env.VERCEL_URL) {
-      return `https://${process.env.VERCEL_URL}`
-    }
-
-    return `http://localhost:3000${fallbackPath}`.replace(fallbackPath, "")
-  }
-}
+import { getRequestSiteOrigin, isCrossSiteRequest } from "@/lib/site_url"
 
 export async function POST(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ enrollmentId: string }> }
 ) {
+  if (isCrossSiteRequest(request)) {
+    return NextResponse.json(
+      { error: "Checkout must be started from this site." },
+      { status: 403 }
+    )
+  }
+
+  if (!hasFamilyPermission(await getAccountSession(), "pay")) {
+    return NextResponse.json(
+      { error: familyPermissionMessages.pay },
+      { status: 403 }
+    )
+  }
+
   try {
     const { enrollmentId } = await params
     const context = await getParentEnrollmentPaymentContext(enrollmentId)
@@ -79,7 +74,7 @@ export async function POST(
       stripeCustomerId,
     })
 
-    const origin = await getOrigin()()
+    const origin = getRequestSiteOrigin(request)
     const billingAnchor = getNextBillingAnchorUnix(billingDay)
     const pricing = await getClassCheckoutPricing({
       priceId: stripePriceId,

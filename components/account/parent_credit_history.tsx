@@ -26,11 +26,13 @@ function activity(transaction: BillingCreditTransaction) {
   return labels[transaction.type] ?? "Balance adjustment"
 }
 
-export function ParentCreditHistory({ customers, pages, disabled, busy, onMore, onInvoice }: {
+export function ParentCreditHistory({ customers, pages, historyLoaded = true, disabled, busy, onLoadHistory, onMore, onInvoice }: {
   customers: BillingCustomer[]
   pages: BillingCreditPage[]
+  historyLoaded?: boolean
   disabled: boolean
   busy: string | null
+  onLoadHistory?: () => void
   onMore: (page: BillingCreditPage) => void
   onInvoice: (invoiceId: string) => void
 }) {
@@ -60,7 +62,7 @@ export function ParentCreditHistory({ customers, pages, disabled, busy, onMore, 
             </div>)}
             {!customer.balances.length ? <p className="text-sm text-muted-foreground">No available credit.</p> : null}
           </div>
-          {!page?.transactions.length ? <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No credit balance activity yet.</div> : null}
+          {!historyLoaded ? null : !page?.transactions.length ? <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No credit balance activity yet.</div> : null}
           {page?.transactions.length ? <ol className="divide-y rounded-lg border bg-background px-4" aria-label={`${customer.label} credit balance history, newest first`}>
             {page.transactions.map(transaction => <li key={transaction.id} className="flex flex-col justify-between gap-3 py-4 @lg/billing-card:flex-row @lg/billing-card:items-start">
               <div className="min-w-0 space-y-1">
@@ -77,6 +79,7 @@ export function ParentCreditHistory({ customers, pages, disabled, busy, onMore, 
           {page?.nextCursor ? <Button size="sm" variant="outline" disabled={disabled} aria-label={`Load more credit history for ${customer.label}`} onClick={() => onMore(page)}>{busy === `credits:${customer.id}` ? <LoaderCircle className="animate-spin" /> : null}Load more credit history</Button> : null}
         </div>
       })}
+      {!historyLoaded && customers.length ? <Button size="sm" variant="outline" disabled={disabled} onClick={onLoadHistory}>{busy === "history:credits" ? <LoaderCircle className="animate-spin" /> : <History />}Show credit history</Button> : null}
       {pages.some(page => page.transactions.length) ? <p className="text-xs text-muted-foreground">Positive changes add credit or reduce an amount owed. Negative changes use credit or increase an amount owed. Activity is shown newest first.</p> : null}
     </CardContent>
   </Card>

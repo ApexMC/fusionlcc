@@ -1,18 +1,20 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
+import { after } from "next/server"
 import type Stripe from "stripe"
 
 import {
   getAccountSession,
   getParentForUser,
-  requireAdminSession,
-} from "@/lib/account/auth"
+  requireAdminSession, familyPermissionMessages, hasFamilyPermission } from "@/lib/account/auth"
 import { getCombinedSubscriptionStatus } from "@/lib/account/cheer-payments"
 import { formatFamilyContactLines, sendContactEmail } from "@/lib/contact/email"
 import { BLOCKED_ENROLLMENT_MESSAGE } from "@/lib/enrollments"
 import { getStripe, getSubscriptionPeriod } from "@/lib/stripe/server"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { getAccountUrl } from "@/lib/site_url"
+import { logAdminResult } from "@/lib/account/activity-log"
 
 type ActionResult = {
   ok: boolean
@@ -72,20 +74,6 @@ function normalizeSignature(value: string) {
 
 function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Unknown email error."
-}
-
-function getAccountUrl() {
-  const configuredUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim()
-
-  if (configuredUrl) {
-    return `${configuredUrl.replace(/\/$/, "")}/account`
-  }
-
-  if (process.env.VERCEL_URL) {
-    return `https://${process.env.VERCEL_URL}/account`
-  }
-
-  return "https://fusionlcc.com/account"
 }
 
 function getStripeCustomerId(
@@ -537,6 +525,10 @@ export async function requestCheerTryout({
     }
   }
 
+  if (!hasFamilyPermission(session, "manage")) {
+    return { ok: false, message: familyPermissionMessages.manage }
+  }
+
   const familyUserId = session.primaryUserId ?? session.userId
   const result = await createCheerEnrollment({
     athleteId,
@@ -546,11 +538,14 @@ export async function requestCheerTryout({
   })
 
   if (result.ok) {
-    await sendCheerTryoutNotification({
+    // Email staff after responding so the family is not kept waiting on the
+    // mail server. Failures are only logged either way.
+    const notification = {
       athleteId: athleteId.trim(),
       teamId: teamId.trim(),
       familyUserId,
-    })
+    }
+    after(() => sendCheerTryoutNotification(notification))
   }
 
   return result
@@ -617,6 +612,10 @@ export async function signCheerContract({
       ok: false,
       message: "You must be signed in to sign the cheer contract.",
     }
+  }
+
+  if (!hasFamilyPermission(session, "manage")) {
+    return { ok: false, message: familyPermissionMessages.manage }
   }
 
   const normalizedEnrollmentId = enrollmentId.trim()
@@ -759,7 +758,7 @@ export async function signCheerContract({
   }
 }
 
-export async function createAdminCheerEnrollment({
+async function createAdminCheerEnrollmentAction({
   athleteId,
   teamId,
   status,
@@ -786,7 +785,7 @@ export async function createAdminCheerEnrollment({
   })
 }
 
-export async function reassignCheerEnrollment({
+async function reassignCheerEnrollmentAction({
   enrollmentId,
   teamId,
   confirmed,
@@ -957,7 +956,7 @@ export async function reassignCheerEnrollment({
   }
 }
 
-export async function updateCheerEnrollmentAdminStatus({
+async function updateCheerEnrollmentAdminStatusAction({
   enrollmentId,
   status,
 }: {
@@ -1041,4 +1040,16 @@ export async function updateCheerEnrollmentAdminStatus({
     ok: true,
     message: baseMessage,
   }
+}
+
+export async function createAdminCheerEnrollment(...args: Parameters<typeof createAdminCheerEnrollmentAction>) {
+  return logAdminResult(await createAdminCheerEnrollmentAction(...args), (result) => ({ action: "cheer_enrollment.created", entityType: "cheer_enrollment", entityId: result.enrollmentId, summary: `Added a ${args[0].status} cheer enrollment for athlete #${args[0].athleteId} on team #${args[0].teamId}` }))
+}
+
+export async function reassignCheerEnrollment(...args: Parameters<typeof reassignCheerEnrollmentAction>) {
+  return logAdminResult(await reassignCheerEnrollmentAction(...args), () => ({ action: "cheer_enrollment.reassigned", entityType: "cheer_enrollment", entityId: args[0].enrollmentId, summary: `Moved cheer enrollment #${args[0].enrollmentId} to team #${args[0].teamId}` }))
+}
+
+export async function updateCheerEnrollmentAdminStatus(...args: Parameters<typeof updateCheerEnrollmentAdminStatusAction>) {
+  return logAdminResult(await updateCheerEnrollmentAdminStatusAction(...args), () => ({ action: `cheer_enrollment.${args[0].status}`, entityType: "cheer_enrollment", entityId: args[0].enrollmentId, summary: `Set cheer enrollment #${args[0].enrollmentId} to ${args[0].status}` }))
 }

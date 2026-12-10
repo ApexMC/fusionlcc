@@ -1,4 +1,13 @@
 import ContactForm from "@/components/team/contact_form";
+import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/site";
+
+export const metadata: Metadata = pageMetadata({
+  title: "Contact Us",
+  description:
+    "Contact Limitless Cheer & Gymnastics at 218 US Highway 66, Tell City, IN 47586. Send us a question about classes, competitive cheer, or registration.",
+  path: "/contact",
+});
 
 export default function ContactPage() {
   return (

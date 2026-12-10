@@ -2,12 +2,13 @@
 
 import { revalidatePath } from "next/cache"
 
-import { getAccountSession, getParentForUser } from "@/lib/account/auth"
+import { getAccountSession, getParentForUser, familyPermissionMessages, hasFamilyPermission } from "@/lib/account/auth"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 export async function updateFamilyProfile(fields: { phone: string; address: string; city: string; state: string; zip_code: string }) {
   const session = await getAccountSession()
   if (!session?.isParent) return { ok: false, message: "Parent access is required." }
+  if (!hasFamilyPermission(session, "manage")) return { ok: false, message: familyPermissionMessages.manage }
   const primaryUserId = session.primaryUserId ?? session.userId
   const parent = await getParentForUser(primaryUserId)
   if (!parent) return { ok: false, message: "Your family profile could not be found." }

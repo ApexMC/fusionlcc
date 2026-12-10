@@ -1,3 +1,4 @@
+import { revalidateTag } from "next/cache"
 import { NextResponse } from "next/server"
 import Stripe from "stripe"
 
@@ -11,6 +12,7 @@ import {
   splitAndFinalizeCheerCheckout,
   updateCheerEnrollmentFromSubscription,
 } from "@/lib/account/cheer-payments"
+import { failedPaymentsCacheTag, stripeRevenueCacheTag } from "@/lib/account/revenue"
 import { getStripe } from "@/lib/stripe/server"
 
 export const runtime = "nodejs"
@@ -281,6 +283,15 @@ export async function POST(request: Request) {
         break
       default:
         break
+    }
+
+    // Keep the admin's failed-payment count and revenue figures current.
+    // Failed payments must drop off right away once a family pays.
+    if (event.type.startsWith("invoice.")) {
+      revalidateTag(failedPaymentsCacheTag, { expire: 0 })
+      revalidateTag(stripeRevenueCacheTag, "max")
+    } else if (event.type.startsWith("customer.subscription.")) {
+      revalidateTag(stripeRevenueCacheTag, "max")
     }
   } catch (error) {
     const message =

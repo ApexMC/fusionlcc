@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 
 import { sendContactEmail } from "@/lib/contact/email"
+import { isCrossSiteRequest } from "@/lib/site_url"
 
 const limits = { name: 120, email: 254, subject: 150, message: 5000 } as const
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -16,11 +17,7 @@ function singleLine(value: string) {
 }
 
 export async function POST(request: Request) {
-  const origin = request.headers.get("origin")
-  if (
-    (origin && origin !== new URL(request.url).origin) ||
-    request.headers.get("sec-fetch-site") === "cross-site"
-  ) {
+  if (isCrossSiteRequest(request)) {
     return NextResponse.json({ error: "Messages must be sent from this site." }, { status: 403 })
   }
 

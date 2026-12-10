@@ -3,6 +3,68 @@ import limitlessLogo from "@/public/images/logos/limitless_logo.png";
 import Link from "next/link";
 import { Sparkles, Users, Trophy, HeartHandshake } from "lucide-react";
 import ClassCard from "@/components/classes/class_card";
+import type { Metadata } from "next";
+import {
+  BUSINESS_ADDRESS,
+  SITE_ALTERNATE_NAMES,
+  SITE_DESCRIPTION,
+  SITE_NAME,
+  SITE_URL,
+  SOCIAL_PROFILES,
+  jsonLdScript,
+} from "@/lib/site";
+
+export const metadata: Metadata = {
+  title: { absolute: `${SITE_NAME} | Tell City, IN` },
+  description: SITE_DESCRIPTION,
+  alternates: { canonical: "/" },
+  openGraph: {
+    type: "website",
+    siteName: SITE_NAME,
+    locale: "en_US",
+    title: `${SITE_NAME} | Tell City, IN`,
+    description: SITE_DESCRIPTION,
+    url: "/",
+  },
+};
+
+const structuredData = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": `${SITE_URL}/#website`,
+      url: SITE_URL,
+      name: SITE_NAME,
+      alternateName: SITE_ALTERNATE_NAMES,
+      publisher: { "@id": `${SITE_URL}/#organization` },
+    },
+    {
+      "@type": "SportsClub",
+      "@id": `${SITE_URL}/#organization`,
+      name: SITE_NAME,
+      alternateName: SITE_ALTERNATE_NAMES,
+      description: SITE_DESCRIPTION,
+      url: SITE_URL,
+      logo: `${SITE_URL}/android-chrome-512x512.png`,
+      image: `${SITE_URL}/images/landing_header.png`,
+      sport: ["Cheerleading", "Gymnastics", "Tumbling"],
+      address: {
+        "@type": "PostalAddress",
+        ...BUSINESS_ADDRESS,
+      },
+      geo: {
+        "@type": "GeoCoordinates",
+        latitude: 37.93724,
+        longitude: -86.75749,
+      },
+      // Place ID from the footer's Google Maps embed (0x511c8f60edb5e7c9).
+      hasMap: "https://maps.google.com/?cid=5844704062887815113",
+      areaServed: "Tell City, Indiana",
+      sameAs: SOCIAL_PROFILES,
+    },
+  ],
+};
 
 const highlights = [
   {
@@ -34,6 +96,10 @@ const highlights = [
 export default function Home() {
   return (
     <div className="flex flex-col flex-1 items-center justify-center bg-zinc-100 dark:bg-zinc-900 font-sans">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={jsonLdScript(structuredData)}
+      />
       {/* Hero */}
       <section className="relative flex w-full flex-col items-center overflow-hidden px-6 py-24 text-center sm:py-32">
         <div className="pointer-events-none absolute inset-0 -z-10 bg-linear-to-b from-purple-500/10 via-transparent to-transparent dark:from-purple-500/10" />

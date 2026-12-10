@@ -23,6 +23,7 @@ import {
 import AddParentCard from "@/components/account/parents/add_parent"
 import { Card } from "@/components/ui/card"
 import { MobileDataTable } from "@/components/account/parents/mobile-data-table"
+import { matchesSearchQuery } from "@/lib/search-text"
 
 interface DataTableProps<TData, TValue> {
   title: string
@@ -43,17 +44,14 @@ interface DataTableProps<TData, TValue> {
   totalCount?: number
   countNoun?: string
   emptyState?: React.ReactNode
+  /** The server already searched and filtered `data`; show `matchedCount`. */
+  manualFiltering?: boolean
+  matchedCount?: number
+  /** Rendered under the table, e.g. paging controls. */
+  footer?: React.ReactNode
 }
 
-function normalizeSearchText(value: string) {
-  return value.trim().toLowerCase().replace(/_/g, " ")
-}
-
-/** Every whitespace-separated term must appear somewhere in the row's text. */
-export function matchesSearchQuery(searchText: string, query: string) {
-  const text = normalizeSearchText(searchText)
-  return normalizeSearchText(query).split(/\s+/).every((term) => text.includes(term))
-}
+export { matchesSearchQuery } from "@/lib/search-text"
 
 export function DataTable<TData, TValue>({
   title,
@@ -71,6 +69,9 @@ export function DataTable<TData, TValue>({
   totalCount,
   countNoun = "results",
   emptyState,
+  manualFiltering = false,
+  matchedCount,
+  footer,
 }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = React.useState<SortingState>([])
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
@@ -89,8 +90,9 @@ export function DataTable<TData, TValue>({
     onGlobalFilterChange: setGlobalFilter,
     getFilteredRowModel: getFilteredRowModel(),
     globalFilterFn: (row, _columnId, filterValue) =>
-      Boolean(getSearchText) &&
-      matchesSearchQuery(getSearchText!(row.original), String(filterValue ?? "")),
+      manualFiltering ||
+      (Boolean(getSearchText) &&
+        matchesSearchQuery(getSearchText!(row.original), String(filterValue ?? ""))),
     state: {
       sorting,
       columnFilters,
@@ -154,7 +156,10 @@ export function DataTable<TData, TValue>({
             {toolbar}
           </div>
           <p className="text-sm text-muted-foreground" aria-live="polite">
-            {table.getFilteredRowModel().rows.length.toLocaleString()} of{" "}
+            {(manualFiltering && matchedCount !== undefined
+              ? matchedCount
+              : table.getFilteredRowModel().rows.length
+            ).toLocaleString()} of{" "}
             {(totalCount ?? table.getCoreRowModel().rows.length).toLocaleString()} {countNoun}
           </p>
         </div>
@@ -245,6 +250,7 @@ export function DataTable<TData, TValue>({
             </TableBody>
           </Table>
         </div>
+        {footer ? <div className="px-4">{footer}</div> : null}
     </Card>
     </div>
   )

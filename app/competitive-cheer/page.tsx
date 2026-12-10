@@ -12,6 +12,15 @@ import {
   Users,
 } from "lucide-react";
 import { getPublicCheerTeams } from "@/lib/cheer/data";
+import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/site";
+
+export const metadata: Metadata = pageMetadata({
+  title: "Competitive Cheer Teams",
+  description:
+    "Competitive cheer teams in Tell City, IN. Meet our teams, learn what we expect from athletes, and find out how to request a tryout at Limitless Cheer & Gymnastics.",
+  path: "/competitive-cheer",
+});
 
 const teamAccents = [
   "from-purple-500 to-fuchsia-500",

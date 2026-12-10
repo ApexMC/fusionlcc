@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache"
 import { getAccountSession, requireAdminSession } from "@/lib/account/auth"
 import { normalizeLocalTime } from "@/lib/local_time"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { logAdminResult } from "@/lib/account/activity-log"
 
 type ActionResult = {
   ok: boolean
@@ -52,7 +53,7 @@ async function getDayStorageSample(scheduleId: string | null | undefined) {
   return data?.day_of_week ?? null
 }
 
-export async function saveCheerSchedule({
+async function saveCheerScheduleAction({
   scheduleId,
   teamId,
   dayOfWeek,
@@ -130,7 +131,7 @@ export async function saveCheerSchedule({
   }
 }
 
-export async function deleteCheerSchedule(
+async function deleteCheerScheduleAction(
   scheduleId: string
 ): Promise<ActionResult> {
   requireAdminSession(await getAccountSession())
@@ -172,4 +173,12 @@ export async function deleteCheerSchedule(
     ok: true,
     message: "Cheer schedule deleted.",
   }
+}
+
+export async function saveCheerSchedule(...args: Parameters<typeof saveCheerScheduleAction>) {
+  return logAdminResult(await saveCheerScheduleAction(...args), () => ({ action: args[0].scheduleId ? "cheer_schedule.updated" : "cheer_schedule.created", entityType: "cheer_schedule", entityId: args[0].scheduleId, summary: `${args[0].scheduleId ? "Updated" : "Added"} a ${args[0].dayOfWeek} cheer practice (${args[0].startTime}–${args[0].endTime})`, details: { teamId: args[0].teamId, isActive: args[0].isActive } }))
+}
+
+export async function deleteCheerSchedule(...args: Parameters<typeof deleteCheerScheduleAction>) {
+  return logAdminResult(await deleteCheerScheduleAction(...args), () => ({ action: "cheer_schedule.deleted", entityType: "cheer_schedule", entityId: args[0], summary: `Deleted cheer practice schedule #${args[0]}` }))
 }
