@@ -113,7 +113,7 @@ export default async function CompetitiveCheer() {
           {programHighlights.map(({ icon: Icon, title, description }) => (
             <article
               key={title}
-              className="rounded-lg bg-white p-6 shadow-md transition-shadow hover:shadow-lg dark:bg-zinc-900"
+              className="festive-card rounded-lg bg-white p-6 shadow-md transition-shadow hover:shadow-lg dark:bg-zinc-900"
             >
               <div className="mb-5 flex size-12 items-center justify-center rounded-full bg-purple-100 text-purple-600 dark:bg-purple-500/15 dark:text-purple-300">
                 <Icon className="size-6" />
@@ -150,7 +150,7 @@ export default async function CompetitiveCheer() {
               {teams.map((team, index) => (
                 <article
                   key={team.teamId}
-                  className="group overflow-hidden rounded-lg bg-zinc-100 shadow-md transition hover:-translate-y-1 hover:shadow-xl dark:bg-zinc-800"
+                  className="festive-card group overflow-hidden rounded-lg bg-zinc-100 shadow-md transition hover:-translate-y-1 hover:shadow-xl dark:bg-zinc-800"
                 >
                   <div
                     className={`h-2 bg-linear-to-r ${teamAccents[index % teamAccents.length]}`}
@@ -252,7 +252,7 @@ export default async function CompetitiveCheer() {
             {expectations.map((expectation) => (
               <div
                 key={expectation}
-                className="flex items-start gap-3 rounded-lg border border-white/10 bg-white dark:bg-white/5 p-4"
+                className="festive-card festive-card-slim flex items-start gap-3 rounded-lg border border-white/10 bg-white dark:bg-white/5 p-4"
               >
                 <CheckCircle2 className="mt-1 size-5 shrink-0 text-orange-300" />
                 <p className="leading-7 text-zinc-700 dark:text-zinc-100">{expectation}</p>
@@ -263,7 +263,7 @@ export default async function CompetitiveCheer() {
       </section>
 
       <section className="w-full px-6 py-20 sm:px-10 lg:px-16">
-        <div className="mx-auto grid max-w-6xl grid-cols-1 gap-8 rounded-lg bg-white p-6 shadow-lg dark:bg-zinc-900 sm:p-8 lg:grid-cols-[1fr_0.8fr] lg:p-10">
+        <div className="festive-card mx-auto grid max-w-6xl grid-cols-1 gap-8 rounded-lg bg-white p-6 shadow-lg dark:bg-zinc-900 sm:p-8 lg:grid-cols-[1fr_0.8fr] lg:p-10">
           <div>
             <div className="mb-5 flex flex-wrap gap-3">
               <span className="inline-flex items-center gap-2 rounded-full bg-red-500/15 px-3 py-1 text-sm font-semibold text-red-700 dark:bg-red-500/15 dark:text-red-200">

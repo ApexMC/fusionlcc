@@ -1,8 +1,10 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "./limitmas.css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:is(.dark *, .limitmas *));
+@custom-variant limitmas (&:is(.limitmas *));
 
 @theme inline {
   --color-background: var(--background);
@@ -87,7 +89,8 @@ html {
   --foreground: oklch(0.145 0 0);
 }
 
-.dark {
+.dark,
+.limitmas {
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);

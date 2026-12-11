@@ -8,7 +8,9 @@ import {
   getAccountSession,
   getParentForUser,
   requireAdminSession, familyPermissionMessages, hasFamilyPermission } from "@/lib/account/auth"
-import { getCombinedSubscriptionStatus } from "@/lib/account/cheer-payments"
+import { clearEndedCheerBilling, getCombinedSubscriptionStatus } from "@/lib/account/cheer-payments"
+import { endClassPaymentWaiver } from "@/lib/account/payments"
+import { expireOpenCheckouts, isClosedEnrollment } from "@/lib/account/subscription-state"
 import { formatFamilyContactLines, sendContactEmail } from "@/lib/contact/email"
 import { BLOCKED_ENROLLMENT_MESSAGE } from "@/lib/enrollments"
 import { getStripe, getSubscriptionPeriod } from "@/lib/stripe/server"
@@ -1023,7 +1025,7 @@ async function updateCheerEnrollmentAdminStatusAction({
     .from("CheerEnrollments")
     .update({ status: normalizedStatus })
     .eq("enrollment_id", normalizedEnrollmentId)
-    .select("enrollment_id")
+    .select("enrollment_id,athlete_id,stripe_customer_id")
     .maybeSingle()
 
   if (error) {
@@ -1040,9 +1042,34 @@ async function updateCheerEnrollmentAdminStatusAction({
     }
   }
 
+  // The status is already saved, so a Stripe or database problem here is
+  // reported instead of hiding that.
+  let classesToPay = 0
+  let billingWarning: string | undefined
+  try {
+    if (normalizedStatus === "approved") {
+      await clearEndedCheerBilling(normalizedEnrollmentId)
+    } else if (normalizedStatus !== "active") {
+      // Ends the class waiver first: it must not depend on Stripe answering.
+      if (data.athlete_id !== null && data.athlete_id !== undefined) {
+        classesToPay = await endClassPaymentWaiver(data.athlete_id)
+      }
+      if (isClosedEnrollment(normalizedStatus)) {
+        await expireOpenCheckouts(data.stripe_customer_id, "cheer", normalizedEnrollmentId)
+      }
+    }
+  } catch (billingError) {
+    console.error("Cheer billing could not be updated after a status change", billingError)
+    billingWarning = "The status was saved, but billing could not be fully updated. Review this family's billing."
+  }
+
   revalidateEnrollmentPages()
 
-  const baseMessage = `Cheer enrollment ${normalizedStatus}.`
+  const baseMessage = `Cheer enrollment ${normalizedStatus}.${
+    classesToPay
+      ? ` ${classesToPay === 1 ? "1 class enrollment is" : `${classesToPay} class enrollments are`} no longer covered by cheer and now ${classesToPay === 1 ? "needs" : "need"} payment.`
+      : ""
+  }`
 
   if (
     contextResult.context.previousStatus === "pending" &&
@@ -1054,19 +1081,21 @@ async function updateCheerEnrollmentAdminStatusAction({
       return {
         ok: true,
         message: `${baseMessage} ${emailResult.message}`,
+        warning: billingWarning,
       }
     }
 
     return {
       ok: true,
       message: baseMessage,
-      warning: emailResult.message,
+      warning: [billingWarning, emailResult.message].filter(Boolean).join(" "),
     }
   }
 
   return {
     ok: true,
     message: baseMessage,
+    warning: billingWarning,
   }
 }
 

@@ -189,7 +189,7 @@ export default function MonthlyCalendar({
 
   return (
     <section className="min-w-0 w-full" aria-label={personal ? "Personal schedule calendar" : "Class calendar"}>
-      <div className="mb-6 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+      <div className="festive-card mb-6 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="shrink-0">
             <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
@@ -246,7 +246,7 @@ export default function MonthlyCalendar({
         {toolbar ? <div className="mt-4 border-t border-zinc-200 pt-4 dark:border-zinc-800">{toolbar}</div> : null}
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl shadow-zinc-200/60 dark:border-zinc-800 dark:bg-zinc-950 dark:shadow-black/20">
+      <div className="festive-card festive-card-slim overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl shadow-zinc-200/60 dark:border-zinc-800 dark:bg-zinc-950 dark:shadow-black/20">
         <div className="flex flex-col gap-4 border-b border-zinc-200 px-4 py-4 dark:border-zinc-800 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="order-2 flex items-center gap-2 sm:order-1">
             <Button

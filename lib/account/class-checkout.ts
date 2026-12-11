@@ -10,7 +10,7 @@ type ClassCheckoutPricing = {
   metadata: Record<string, string>
 }
 
-function isMissingResource(error: unknown) {
+export function isMissingResource(error: unknown) {
   return typeof error === "object" && error !== null &&
     "code" in error && error.code === "resource_missing"
 }

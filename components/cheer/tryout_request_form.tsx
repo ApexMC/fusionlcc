@@ -42,16 +42,28 @@ export function TryoutRequestForm({
   const selectedAthleteHasBlockedEnrollment = Boolean(
     teamId && selectedAthlete?.blockedCheerTeamIds.includes(teamId)
   )
-  const displayedMessage = selectedAthleteHasBlockedEnrollment
+  // Submitting refreshes this page, which blocks the team just requested.
+  // Keep showing the result of that request instead of the blocked notice.
+  const showBlockedNotice =
+    selectedAthleteHasBlockedEnrollment &&
+    status !== "sending" &&
+    status !== "success"
+  const displayedMessage = showBlockedNotice
     ? BLOCKED_ENROLLMENT_MESSAGE
     : message
-  const displayedStatus = selectedAthleteHasBlockedEnrollment ? "error" : status
+  const displayedStatus = showBlockedNotice ? "error" : status
   const canSubmit = Boolean(
     athleteId &&
       teamId &&
       status !== "sending" &&
       !selectedAthleteHasBlockedEnrollment
   )
+
+  // The last result was about the previous athlete and team.
+  function clearResult() {
+    setStatus("idle")
+    setMessage("")
+  }
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -95,7 +107,7 @@ export function TryoutRequestForm({
     <>
       <form
         onSubmit={onSubmit}
-        className="mt-10 w-full space-y-5 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950"
+        className="festive-card mt-10 w-full space-y-5 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950"
       >
         <Image
           src={limitlessLogo}
@@ -124,6 +136,7 @@ export function TryoutRequestForm({
                 }
 
                 setAthleteId(value)
+                clearResult()
               }}
               options={[
                 { value: "", label: "Select athlete", disabled: true },
@@ -144,7 +157,10 @@ export function TryoutRequestForm({
             <SmartSelect
               name="team"
               value={teamId}
-              onValueChange={setTeamId}
+              onValueChange={(value) => {
+                setTeamId(value)
+                clearResult()
+              }}
               options={
                 teams.length
                   ? teams.map((team) => ({

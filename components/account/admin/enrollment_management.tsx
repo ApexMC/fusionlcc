@@ -152,7 +152,7 @@ export function EnrollmentManagement({
 
       toast({
         title: result.warning
-          ? "Enrollment updated; email notice issue"
+          ? "Enrollment updated with a warning"
           : "Enrollment updated",
         description: result.warning ?? result.message,
         variant: result.warning ? "error" : "success",

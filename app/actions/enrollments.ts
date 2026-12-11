@@ -6,6 +6,8 @@ import type Stripe from "stripe"
 
 import { logActivity, logAdminResult } from "@/lib/account/activity-log"
 import { getScheduleCapacity, setEnrollmentWaitlisted } from "@/lib/account/capacity"
+import { clearEndedClassBilling } from "@/lib/account/payments"
+import { expireOpenCheckouts, isClosedEnrollment } from "@/lib/account/subscription-state"
 import { getAccountSession, getParentForUser, requireAdminSession, familyPermissionMessages, hasFamilyPermission } from "@/lib/account/auth"
 import { CLASS_PAYMENT_WAIVER_CHEER_STATUSES } from "@/lib/account/parent-enrollments"
 import { formatFamilyContactLines, sendContactEmail } from "@/lib/contact/email"
@@ -110,6 +112,7 @@ type EnrollmentDecisionRecord = {
   class_id?: string | number | null
   schedule_id?: string | number | null
   status?: string | null
+  stripe_customer_id?: string | null
   Athletes?: EnrollmentDecisionAthlete | EnrollmentDecisionAthlete[] | null
   ClassSchedules?:
     | EnrollmentDecisionSchedule
@@ -120,6 +123,7 @@ type EnrollmentDecisionRecord = {
 type EnrollmentDecisionContext = {
   enrollmentId: string
   athleteId: string | null
+  stripeCustomerId: string | null
   previousStatus: string
   athleteName: string
   parentName: string
@@ -341,6 +345,7 @@ async function getEnrollmentDecisionContext(
         class_id,
         schedule_id,
         status,
+        stripe_customer_id,
         Athletes(
           first_name,
           last_name,
@@ -387,6 +392,7 @@ async function getEnrollmentDecisionContext(
     context: {
       enrollmentId: String(enrollment.enrollment_id),
       athleteId: toId(enrollment.athlete_id),
+      stripeCustomerId: enrollment.stripe_customer_id ?? null,
       previousStatus: enrollment.status?.trim().toLowerCase() || "unknown",
       athleteName: getDisplayName(
         athlete?.first_name,
@@ -564,6 +570,20 @@ async function updateEnrollmentStatus(
     }
   }
 
+  // Checkout repeats the first step before it charges anyone, so a Stripe
+  // outage here does not undo or hide the saved status.
+  let billingWarning: string | undefined
+  try {
+    if (nextStatus === "approved") {
+      await clearEndedClassBilling(normalizedEnrollmentId)
+    } else if (isClosedEnrollment(nextStatus)) {
+      await expireOpenCheckouts(contextResult.context.stripeCustomerId, "class", normalizedEnrollmentId)
+    }
+  } catch (billingError) {
+    console.error("Class billing could not be updated after a status change", billingError)
+    billingWarning = "The status was saved, but Stripe could not be checked. Review this family's billing."
+  }
+
   // Any decision takes the request off the waitlist.
   if (contextResult.context.previousStatus === "pending" && nextStatus !== "pending") {
     await setEnrollmentWaitlisted(normalizedEnrollmentId, false)
@@ -581,7 +601,7 @@ async function updateEnrollmentStatus(
   const actor = session.roles.includes("owner") ? "owner" : "admin"
   const baseMessage = `Enrollment ${nextStatus} by ${actor}.`
   let emailMessage: string | null = null
-  let warning: string | undefined
+  let warning = billingWarning
 
   if (
     shouldSendEnrollmentDecisionEmail(
@@ -598,7 +618,7 @@ async function updateEnrollmentStatus(
     if (emailResult.ok) {
       emailMessage = emailResult.message
     } else {
-      warning = emailResult.message
+      warning = [billingWarning, emailResult.message].filter(Boolean).join(" ")
     }
   }
 

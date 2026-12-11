@@ -5,10 +5,10 @@ import { familyPermissionMessages, getAccountSession, hasFamilyPermission } from
 import {
   ensureApprovedCheerEnrollment,
   ensureSignedCheerContract,
-  ensureNoCheerSubscriptions,
   getCheerBillingConfig,
   getCheerCheckoutFeeProration,
   getParentCheerEnrollmentPaymentContext,
+  prepareCheerCheckout,
   recoverCompletedCheerCheckout,
   saveCheerStripeCustomerId,
 } from "@/lib/account/cheer-payments"
@@ -83,7 +83,10 @@ export async function POST(
       })
     }
 
-    ensureNoCheerSubscriptions(context.enrollment)
+    await prepareCheerCheckout({
+      enrollmentId: context.enrollment.enrollment_id,
+      customerId: stripeCustomerId,
+    })
 
     const now = new Date()
     const tuitionBillingAnchor = getNextBillingAnchorUnix(1, now)

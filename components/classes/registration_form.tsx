@@ -50,10 +50,12 @@ export default function RegistrationForm({
   );
   const selectedAthleteHasBlockedEnrollment =
     blockedEnrollmentAthleteIds.includes(selectedAthleteId);
-  const displayedMessage = selectedAthleteHasBlockedEnrollment
-    ? BLOCKED_ENROLLMENT_MESSAGE
-    : message;
-  const displayedStatus = selectedAthleteHasBlockedEnrollment ? "error" : status;
+  // Submitting refreshes this page, which blocks the athlete just registered.
+  // Keep showing the result of that request instead of the blocked notice.
+  const showBlockedNotice =
+    selectedAthleteHasBlockedEnrollment && status !== "sending" && status !== "success";
+  const displayedMessage = showBlockedNotice ? BLOCKED_ENROLLMENT_MESSAGE : message;
+  const displayedStatus = showBlockedNotice ? "error" : status;
 
   const selectedClassSchedules = scheduleOptions.filter(
     (option) => option.classId === String(selectedClassId)
@@ -95,7 +97,8 @@ export default function RegistrationForm({
       }
 
       setStatus("success");
-      setMessage("Thanks! Your registration has been submitted.");
+      // Says so when the class is full and the request was waitlisted.
+      setMessage(enrollmentResult.message);
 
     } catch (err: unknown) {
       setStatus("error");
@@ -107,7 +110,7 @@ export default function RegistrationForm({
     <>
     <form
         onSubmit={onSubmit}
-        className="mt-10 space-y-5 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+        className="festive-card mt-10 space-y-5 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
         <Image
           src={limitlessLogo}
           alt="Register"
@@ -133,6 +136,9 @@ export default function RegistrationForm({
                       }
 
                       setSelectedAthleteId(value);
+                      // The last result was about the previous athlete.
+                      setStatus("idle");
+                      setMessage("");
                     }}
                     options={[
                       { value: "", label: "Select athlete", disabled: true },

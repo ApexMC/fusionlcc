@@ -10,6 +10,7 @@ import { SpeedInsights } from '@vercel/speed-insights/next';
 import { ToastProvider } from "@/components/ui/toast";
 import { getAnnouncements } from "@/lib/announcements";
 import type { Metadata, Viewport } from "next";
+import { LIMITMAS_THEME, limitmasExpiryScript } from "@/lib/limitmas";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const geist = Geist({subsets:['latin'],variable:'--font-sans'});
@@ -58,9 +59,10 @@ export default async function RootLayout({
   return (
     <html lang="en" className={cn("font-sans", geist.variable)} suppressHydrationWarning>
       <body className={inter.className}>
+        <script dangerouslySetInnerHTML={{ __html: limitmasExpiryScript }} />
         <ThemeProvider
           attribute="class"
-          defaultTheme="dark"
+          defaultTheme={LIMITMAS_THEME}
           enableSystem
         >
           <ToastProvider>

@@ -4,6 +4,7 @@ import type Stripe from "stripe"
 
 import { fetchAllRows } from "@/lib/account/pagination"
 import { getCardsOnFile, type CardOnFile } from "@/lib/account/stripe-cards"
+import { getRunningSubscriptions } from "@/lib/account/subscription-state"
 import { getStripe } from "@/lib/stripe/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 
@@ -85,6 +86,25 @@ export async function getFamilyCustomerIds(parent: FamilyParentRef): Promise<str
     ...classes.map((row) => row.stripe_customer_id),
     ...ownedCheer.map((row) => row.stripe_customer_id),
   ].filter((id): id is string => Boolean(id)))]
+}
+
+/** Subscriptions Stripe can still charge for one athlete's classes and cheer. */
+export async function getRunningAthleteSubscriptions(athleteId: string) {
+  const admin = createAdminClient()
+  const [classes, cheer] = await Promise.all([
+    admin.from("Enrollments").select("stripe_customer_id,stripe_subscription_id").eq("athlete_id", athleteId),
+    admin.from("CheerEnrollments").select("stripe_customer_id,tuition_subscription_id,fee_subscription_id").eq("athlete_id", athleteId),
+  ])
+  if (classes.error || cheer.error) throw new Error((classes.error ?? cheer.error)!.message)
+
+  const rows = [...(classes.data ?? []), ...(cheer.data ?? [])] as Record<string, string | null>[]
+  const customerIds = rows.flatMap((row) => row.stripe_customer_id ?? [])
+  const savedIds = new Set(rows.flatMap((row) =>
+    [row.stripe_subscription_id, row.tuition_subscription_id, row.fee_subscription_id].filter(Boolean)))
+
+  // Metadata also finds a subscription that was never saved to an enrollment.
+  return (await getRunningSubscriptions(customerIds)).filter((subscription) =>
+    savedIds.has(subscription.id) || subscription.metadata.athlete_id === athleteId.trim())
 }
 
 function isFailedInvoice(invoice: Stripe.Invoice, now: number) {

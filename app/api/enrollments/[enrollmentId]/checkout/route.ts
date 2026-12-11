@@ -5,10 +5,10 @@ import { familyPermissionMessages, getAccountSession, hasFamilyPermission } from
 import {
   ensureApprovedEnrollment,
   ensureClassPaymentRequired,
-  ensureNoActiveSubscription,
   getClassBillingConfig,
   getMultiAthleteCouponId,
   getParentEnrollmentPaymentContext,
+  prepareClassCheckout,
   saveStripeCustomerId,
 } from "@/lib/account/payments"
 import { getStripe, getNextBillingAnchorUnix } from "@/lib/stripe/server"
@@ -39,7 +39,6 @@ export async function POST(
     const context = await getParentEnrollmentPaymentContext(enrollmentId)
     ensureApprovedEnrollment(context.enrollment)
     await ensureClassPaymentRequired(context.athlete.athlete_id)
-    ensureNoActiveSubscription(context.enrollment)
 
     const { stripePriceId, billingDay, programType } = getClassBillingConfig(
       context.classRecord
@@ -72,6 +71,10 @@ export async function POST(
       enrollmentId: context.enrollment.enrollment_id,
       parentId: context.parent.parent_id,
       stripeCustomerId,
+    })
+    await prepareClassCheckout({
+      enrollment: context.enrollment,
+      customerId: stripeCustomerId,
     })
 
     const origin = getRequestSiteOrigin(request)

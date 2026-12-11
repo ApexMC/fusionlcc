@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache"
 
 import { getAccountSession, getParentForUser, requireAdminSession, familyPermissionMessages, hasFamilyPermission } from "@/lib/account/auth"
+import { getRunningAthleteSubscriptions } from "@/lib/account/family-stripe"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { logAdminResult } from "@/lib/account/activity-log"
 
@@ -54,6 +55,22 @@ async function deleteAthleteAction(athleteId: string): Promise<ActionResult> {
       ok: false,
       message: "Choose an athlete before deleting.",
     }
+  }
+
+  // Deleting the athlete does not stop Stripe, which would keep charging the
+  // family with no enrollment here to show for it.
+  try {
+    const running = await getRunningAthleteSubscriptions(athleteId)
+
+    if (running.length) {
+      return {
+        ok: false,
+        message: `Stripe is still billing for this athlete (${running.length} ${running.length === 1 ? "subscription" : "subscriptions"}). Cancel billing in Stripe first, then delete the athlete.`,
+      }
+    }
+  } catch (billingError) {
+    console.error("Athlete billing could not be checked before deleting", billingError)
+    return { ok: false, message: "This athlete's billing could not be checked, so nothing was deleted. Please try again." }
   }
 
   const supabase = createAdminClient()

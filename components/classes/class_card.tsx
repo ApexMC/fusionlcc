@@ -29,7 +29,7 @@ const ClassCard = ({
   const isImageLeft = imagePosition === "left";
 
   return (
-    <div className={`flex flex-col ${isImageLeft ? "md:flex-row" : "md:flex-row-reverse"} gap-6 p-6 bg-white dark:bg-zinc-800 rounded-lg shadow-md hover:shadow-lg transition-shadow`}>
+    <div className={`festive-card flex flex-col ${isImageLeft ? "md:flex-row" : "md:flex-row-reverse"} gap-6 p-6 bg-white dark:bg-zinc-800 rounded-lg shadow-md hover:shadow-lg transition-shadow`}>
       {/* Image Section */}
       <div className="relative w-full md:w-1/4 h-32 md:h-auto rounded-lg overflow-hidden shrink-0">
         <Image

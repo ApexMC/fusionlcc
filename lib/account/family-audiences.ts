@@ -1,6 +1,7 @@
 import "server-only"
 
 import { fetchAllRows } from "@/lib/account/pagination"
+import { currentClassEnrollmentStatuses } from "@/lib/account/payments"
 import { getFailedPayments } from "@/lib/account/revenue"
 import { createAdminClient } from "@/lib/supabase/admin"
 
@@ -64,7 +65,7 @@ function collectEmails(rows: EnrollmentEmailRow[], emails: Map<string, string>) 
 
 async function readEnrollmentEmails(
   table: "Enrollments" | "CheerEnrollments",
-  filter?: { column: string; value: string } | { column: "subscription_status"; values: string[] }
+  filter?: { column: string; value: string } | { column: "status" | "subscription_status"; values: string[] }
 ) {
   const supabase = createAdminClient()
   return fetchAllRows<EnrollmentEmailRow>((from, to) => {
@@ -80,6 +81,19 @@ async function readEnrollmentEmails(
 
     return query.order("enrollment_id").range(from, to)
   })
+}
+
+/**
+ * Unique primary-parent email addresses for every family with a class
+ * enrollment. Requests still waiting for approval do not count.
+ */
+export async function getClassFamilyEmails(): Promise<string[]> {
+  const emails = new Map<string, string>()
+  collectEmails(
+    await readEnrollmentEmails("Enrollments", { column: "status", values: currentClassEnrollmentStatuses }),
+    emails
+  )
+  return Array.from(emails.values())
 }
 
 /** Unique primary-parent email addresses for an audience. */

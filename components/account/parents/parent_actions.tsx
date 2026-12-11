@@ -309,7 +309,7 @@ export function ParentActions({ parent }: { parent: Parent }) {
             <DialogTitle>Delete Parent</DialogTitle>
             <DialogDescription>
               Delete {valueText(parent.first_name)} {valueText(parent.last_name)}
-              {" "}from customer accounts. Existing athlete or enrollment links may prevent deletion.
+              {" "}from customer accounts. Any Stripe billing must be canceled first, and existing athlete or enrollment links may prevent deletion.
             </DialogDescription>
           </DialogHeader>
           {error ? <div className="text-sm text-red-600">{error}</div> : null}

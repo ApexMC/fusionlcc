@@ -3,13 +3,9 @@
 import { logActivity } from "@/lib/account/activity-log"
 import { getAccountSession, requireAdminSession } from "@/lib/account/auth"
 import { getAudienceOptions, parseFamilyAudience, resolveAudienceEmails } from "@/lib/account/family-audiences"
-import { sendContactEmail } from "@/lib/contact/email"
+import { sendBulkFamilyEmail } from "@/lib/contact/email"
 
 type ActionResult = { ok: boolean; message: string; recipientCount?: number }
-
-// Keep each email to a modest number of blind copies so mail providers
-// do not reject or flag the message.
-const bccBatchSize = 50
 
 async function requireAdmin() {
   try {
@@ -68,20 +64,13 @@ export async function sendFamilyMessage({
 
   if (!emails.length) return { ok: false, message: "No families with an email address match this group." }
 
-  let sent = 0
-  try {
-    for (let index = 0; index < emails.length; index += bccBatchSize) {
-      const batch = emails.slice(index, index + bccBatchSize)
-      // Families are blind-copied; the gym inbox receives the visible copy.
-      await sendContactEmail({
-        email: process.env.CONTACT_FROM_EMAIL,
-        subject: trimmedSubject,
-        message: `${trimmedBody}\n\nFusion LCC`,
-        bcc: batch,
-      })
-      sent += batch.length
-    }
-  } catch (error) {
+  const { sent, error } = await sendBulkFamilyEmail({
+    recipients: emails,
+    subject: trimmedSubject,
+    message: `${trimmedBody}\n\nFusion LCC`,
+  })
+
+  if (error) {
     console.error("Family message failed", error)
     await logActivity({
       actorUserId: actor.userId,

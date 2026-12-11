@@ -561,7 +561,7 @@ export function CheerEnrollmentManagement({
       }))
       toast({
         title: result.warning
-          ? "Cheer enrollment updated; email notice issue"
+          ? "Cheer enrollment updated with a warning"
           : "Cheer enrollment updated",
         description: result.warning ?? result.message,
         variant: result.warning ? "error" : "success",

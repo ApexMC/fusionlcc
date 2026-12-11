@@ -136,7 +136,7 @@ export default function Home() {
           {highlights.map(({ icon: Icon, title, description }) => (
             <div
               key={title}
-              className="flex flex-col items-center gap-3 rounded-lg bg-white p-6 text-center shadow-md transition-shadow hover:shadow-lg dark:bg-zinc-800"
+              className="festive-card flex flex-col items-center gap-3 rounded-lg bg-white p-6 text-center shadow-md transition-shadow hover:shadow-lg dark:bg-zinc-800"
             >
               <div className="flex size-12 items-center justify-center rounded-full bg-purple-100 text-purple-600 dark:bg-purple-500/10 dark:text-purple-400">
                 <Icon className="size-6" />

@@ -1153,8 +1153,9 @@ export function ClassScheduleManager({
             <div className="flex items-start gap-2">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               <p>
-                Parents will be notified by email and asked to update their
-                enrollment schedules for the new season.
+                Parents with a current class enrollment will be notified by
+                email and asked to update their enrollment schedules for the new
+                season.
               </p>
             </div>
           </div>

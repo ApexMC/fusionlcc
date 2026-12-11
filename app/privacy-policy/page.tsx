@@ -353,7 +353,7 @@ export default function PrivacyPolicyPage() {
 
         <nav
           aria-label="Privacy policy sections"
-          className="mb-8 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950"
+          className="festive-card mb-8 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950"
         >
           <h2 className="font-semibold text-zinc-900 dark:text-zinc-50">
             On this page
@@ -371,7 +371,7 @@ export default function PrivacyPolicyPage() {
 
         <article
           aria-label="Privacy policy details"
-          className="space-y-10 rounded-2xl border border-zinc-200 bg-white p-6 leading-7 shadow-sm sm:p-10 dark:border-zinc-800 dark:bg-zinc-950"
+          className="festive-card space-y-10 rounded-2xl border border-zinc-200 bg-white p-6 leading-7 shadow-sm sm:p-10 dark:border-zinc-800 dark:bg-zinc-950"
         >
           {policySections.map((section, index) => (
             <section

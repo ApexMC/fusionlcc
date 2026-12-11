@@ -3,6 +3,13 @@ import "server-only"
 import Stripe from "stripe"
 
 import { getAccountSession, getParentForUser } from "@/lib/account/auth"
+import { isEndedSubscription } from "@/lib/account/customer-billing-types"
+import {
+  expireOpenCheckouts,
+  isClosedEnrollment,
+  isForEnrollment,
+  isSubscriptionRunning,
+} from "@/lib/account/subscription-state"
 import type {
   AthleteRecord,
   CheerEnrollmentRecord,
@@ -17,6 +24,7 @@ import {
 } from "@/lib/stripe/server"
 import {
   cancelClassSubscriptionsForAthlete,
+  endClassPaymentWaiver,
   normalizeEnrollmentPaymentStatus,
 } from "@/lib/account/payments"
 
@@ -213,15 +221,76 @@ export function ensureSignedCheerContract(enrollment: CheerEnrollmentRecord) {
   }
 }
 
-export function ensureNoCheerSubscriptions(enrollment: CheerEnrollmentRecord) {
-  if (
-    enrollment.tuition_subscription_id ||
-    enrollment.fee_subscription_id
-  ) {
+/**
+ * Forgets tuition and fee subscriptions once both have ended, so the family
+ * can pay again. Returns false, changing nothing, while either still runs.
+ */
+export async function clearEndedCheerBilling(enrollmentId: string | number) {
+  const supabase = createAdminClient()
+  const { data, error } = await supabase
+    .from("CheerEnrollments")
+    .select("tuition_subscription_id,fee_subscription_id")
+    .eq("enrollment_id", enrollmentId)
+    .maybeSingle()
+
+  if (error) {
+    throw new Error(error.message)
+  }
+
+  const tuitionId = (data?.tuition_subscription_id ?? null) as string | null
+  const feeId = (data?.fee_subscription_id ?? null) as string | null
+
+  if (!tuitionId && !feeId) {
+    return true
+  }
+
+  if ((await isSubscriptionRunning(tuitionId)) || (await isSubscriptionRunning(feeId))) {
+    return false
+  }
+
+  let update = supabase
+    .from("CheerEnrollments")
+    .update({
+      tuition_subscription_id: null,
+      fee_subscription_id: null,
+      subscription_status: null,
+      current_period_start: null,
+      current_period_end: null,
+      payment_status: null,
+    })
+    .eq("enrollment_id", enrollmentId)
+
+  update = tuitionId
+    ? update.eq("tuition_subscription_id", tuitionId)
+    : update.is("tuition_subscription_id", null)
+  update = feeId
+    ? update.eq("fee_subscription_id", feeId)
+    : update.is("fee_subscription_id", null)
+
+  const { error: updateError } = await update
+
+  if (updateError) {
+    throw new Error(updateError.message)
+  }
+
+  return true
+}
+
+/** Makes sure a new cheer Checkout cannot charge a family twice. */
+export async function prepareCheerCheckout({
+  enrollmentId,
+  customerId,
+}: {
+  enrollmentId: string | number
+  customerId: string
+}) {
+  if (!(await clearEndedCheerBilling(enrollmentId))) {
     throw new Error(
       "This cheer enrollment already has Stripe billing attached. Refresh the page or manage the existing subscriptions."
     )
   }
+
+  await expireOpenCheckouts(customerId, "cheer", enrollmentId)
 }
 
 export function getCheerBillingConfig(team: CheerTeamRecord) {
@@ -292,6 +361,16 @@ async function persistCheerSubscriptions({
     tuitionSubscription,
     feeSubscription
   )
+  const { data: current, error: currentError } = await supabase
+    .from("CheerEnrollments")
+    .select("status")
+    .eq("enrollment_id", enrollmentId)
+    .maybeSingle()
+
+  if (currentError) {
+    throw new Error(currentError.message)
+  }
+
   const period = getSubscriptionPeriod(tuitionSubscription)
   const normalizedPaymentStatus =
     combinedStatus === "past_due" || combinedStatus === "unpaid"
@@ -307,11 +386,15 @@ async function persistCheerSubscriptions({
     subscription_status: combinedStatus,
     current_period_start: period.currentPeriodStart,
     current_period_end: period.currentPeriodEnd,
-    status: getEnrollmentLifecycleStatus(
-      tuitionSubscription,
-      feeSubscription,
-      eventType
-    ),
+    // Billing details stay current on a closed enrollment, but a Stripe event
+    // never reopens one that staff canceled or denied.
+    status: isClosedEnrollment(current?.status)
+      ? (current!.status as string)
+      : getEnrollmentLifecycleStatus(
+          tuitionSubscription,
+          feeSubscription,
+          eventType
+        ),
     ...(normalizedPaymentStatus
       ? { payment_status: normalizedPaymentStatus }
       : {}),
@@ -337,6 +420,18 @@ async function persistCheerSubscriptions({
         data.status ?? "null"
       }.`
     )
+  }
+
+  if (isClosedEnrollment(update.status) && eventType === "checkout.session.completed") {
+    console.error("[persistCheerSubscriptions] A family subscribed to a closed cheer enrollment. Cancel the subscriptions or reopen the enrollment.", {
+      enrollmentId,
+      subscriptionIds: [tuitionSubscription.id, feeSubscription.id],
+    })
+  }
+
+  // Cheer no longer covers this athlete's classes.
+  if (isClosedEnrollment(update.status) && data.athlete_id !== null && data.athlete_id !== undefined) {
+    await endClassPaymentWaiver(data.athlete_id)
   }
 
   if (update.status === "active") {
@@ -503,6 +598,11 @@ export async function getCheerCheckoutFeeProration({
   }
 }
 
+/**
+ * Splits a paid cheer Checkout into tuition and fee subscriptions and saves
+ * them. Returns false when its subscription has already ended: a late webhook
+ * or an old confirmation link must not activate the enrollment again.
+ */
 export async function splitAndFinalizeCheerCheckout({
   session,
   enrollmentId,
@@ -536,6 +636,11 @@ export async function splitAndFinalizeCheerCheckout({
 
   const stripe = getStripe()
   let tuitionSubscription = await stripe.subscriptions.retrieve(subscriptionId)
+
+  if (isEndedSubscription(tuitionSubscription.status)) {
+    return false
+  }
+
   const tuitionItems = tuitionSubscription.items.data.filter(
     (item) => item.price.id === tuitionPriceId
   )
@@ -628,6 +733,8 @@ export async function splitAndFinalizeCheerCheckout({
     feeSubscription,
     paymentStatus: session.payment_status ?? null,
   })
+
+  return true
 }
 
 function assertCompletedCheerCheckoutSession({
@@ -683,12 +790,16 @@ export async function finalizeCompletedCheerCheckoutSession({
     customerId,
   })
 
-  await splitAndFinalizeCheerCheckout({
+  const finalized = await splitAndFinalizeCheerCheckout({
     session,
     enrollmentId,
     tuitionPriceId: session.metadata!.tuition_price_id!,
     feePriceId: session.metadata!.fee_price_id!,
   })
+
+  if (!finalized) {
+    throw new Error("This cheer subscription has been cancelled.")
+  }
 
   // Read the durable marker after finalization to cover a concurrent webhook
   // using a different copy of the subscription.
@@ -714,31 +825,32 @@ export async function recoverCompletedCheerCheckout({
     status: "complete",
     limit: 100,
   })
-  const session = sessions.data.find(
-    (candidate) =>
-      candidate.metadata?.enrollment_kind === "cheer" &&
-      candidate.metadata.cheer_enrollment_id === enrollmentId &&
-      Boolean(candidate.subscription)
-  )
 
-  if (!session) {
-    return false
+  for (const session of sessions.data) {
+    if (!session.subscription || !isForEnrollment(session.metadata, "cheer", enrollmentId)) {
+      continue
+    }
+
+    assertCompletedCheerCheckoutSession({
+      session,
+      enrollmentId,
+      customerId,
+    })
+
+    // A re-approved enrollment also has sessions whose subscriptions ended.
+    const finalized = await splitAndFinalizeCheerCheckout({
+      session,
+      enrollmentId,
+      tuitionPriceId: session.metadata!.tuition_price_id!,
+      feePriceId: session.metadata!.fee_price_id!,
+    })
+
+    if (finalized) {
+      return session.id
+    }
   }
 
-  assertCompletedCheerCheckoutSession({
-    session,
-    enrollmentId,
-    customerId,
-  })
-
-  await splitAndFinalizeCheerCheckout({
-    session,
-    enrollmentId,
-    tuitionPriceId: session.metadata!.tuition_price_id!,
-    feePriceId: session.metadata!.fee_price_id!,
-  })
-
-  return session.id
+  return false
 }
 
 export async function findCheerEnrollmentIdBySubscription(
@@ -801,6 +913,28 @@ export async function updateCheerEnrollmentFromSubscription({
 
   if (!role) {
     return
+  }
+
+  const savedSubscriptionId =
+    role === "tuition"
+      ? enrollment.tuition_subscription_id
+      : enrollment.fee_subscription_id
+
+  if (savedSubscriptionId !== subscription.id) {
+    // A late event for a subscription this enrollment has moved on from.
+    if (isEndedSubscription(subscription.status)) {
+      return
+    }
+
+    if (await isSubscriptionRunning(savedSubscriptionId)) {
+      console.error("[updateCheerEnrollmentFromSubscription] A second subscription is running for this enrollment. Cancel one of them in Stripe.", {
+        enrollmentId,
+        role,
+        savedSubscriptionId,
+        subscriptionId: subscription.id,
+      })
+      return
+    }
   }
 
   const tuitionSubscriptionId =

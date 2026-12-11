@@ -46,6 +46,44 @@ function compactRecipients(value: string | string[] | null | undefined) {
   return recipients.length ? recipients : undefined
 }
 
+// Keep each email to a modest number of blind copies so mail providers
+// do not reject or flag the message.
+const bccBatchSize = 50
+
+/**
+ * Blind-copies a list of families in batches. The gym inbox receives the
+ * visible copy of each one. Stops at the first failure and reports how many
+ * families were already emailed, so callers can say exactly what went out.
+ */
+export async function sendBulkFamilyEmail({
+  recipients,
+  subject,
+  message,
+}: {
+  recipients: string[]
+  subject: string
+  message: string
+}): Promise<{ sent: number; error: unknown }> {
+  let sent = 0
+
+  try {
+    for (let index = 0; index < recipients.length; index += bccBatchSize) {
+      const batch = recipients.slice(index, index + bccBatchSize)
+      await sendContactEmail({
+        email: process.env.CONTACT_FROM_EMAIL,
+        subject,
+        message,
+        bcc: batch,
+      })
+      sent += batch.length
+    }
+  } catch (error) {
+    return { sent, error }
+  }
+
+  return { sent, error: null }
+}
+
 export async function sendContactEmail({
   email,
   subject,

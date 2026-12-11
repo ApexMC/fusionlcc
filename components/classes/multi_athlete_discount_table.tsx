@@ -52,7 +52,7 @@ export default function MultiAthleteDiscountTable({
         </p>
       </div>
 
-      <div className="overflow-hidden rounded-3xl border border-zinc-200/80 bg-white shadow-xl shadow-zinc-950/5 dark:border-white/10 dark:bg-zinc-800 dark:shadow-black/20">
+      <div className="festive-card overflow-hidden rounded-3xl border border-zinc-200/80 bg-white shadow-xl shadow-zinc-950/5 dark:border-white/10 dark:bg-zinc-800 dark:shadow-black/20">
         <Table className="min-w-210">
           <TableCaption className="sr-only">
             Monthly class pricing for one, two, and three or more athletes,

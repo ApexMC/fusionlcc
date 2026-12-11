@@ -6,7 +6,15 @@ import Stripe from "stripe"
 import { getAccountSession, getParentForUser } from "@/lib/account/auth"
 import { resolveBillingDay } from "@/lib/account/data"
 import { fetchAllRows } from "@/lib/account/pagination"
+import { isEndedSubscription } from "@/lib/account/customer-billing-types"
 import { CLASS_PAYMENT_WAIVER_CHEER_STATUSES } from "@/lib/account/parent-enrollments"
+import {
+  expireOpenCheckouts,
+  getRunningSubscriptions,
+  isClosedEnrollment,
+  isForEnrollment,
+  isSubscriptionRunning,
+} from "@/lib/account/subscription-state"
 import type {
   AthleteRecord,
   ClassRecord,
@@ -16,7 +24,8 @@ import type {
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getPeriodDate, getStripe } from "@/lib/stripe/server"
 
-const currentClassEnrollmentStatuses = ["approved", "active", "inactive"]
+/** "inactive" is a class whose payment is overdue; the athlete is still enrolled. */
+export const currentClassEnrollmentStatuses = ["approved", "active", "inactive"]
 
 const paymentEnrollmentSelect = `
   enrollment_id,
@@ -145,7 +154,8 @@ export function ensureApprovedEnrollment(enrollment: EnrollmentRecord) {
   }
 }
 
-export async function ensureClassPaymentRequired(athleteId: string | number) {
+/** An approved or active cheer enrollment covers the athlete's class fees. */
+async function hasClassPaymentWaiver(athleteId: string | number) {
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from("CheerEnrollments")
@@ -158,7 +168,11 @@ export async function ensureClassPaymentRequired(athleteId: string | number) {
     throw new Error(`Unable to determine whether class payment is required: ${error.message}`)
   }
 
-  if (data?.length) {
+  return Boolean(data?.length)
+}
+
+export async function ensureClassPaymentRequired(athleteId: string | number) {
+  if (await hasClassPaymentWaiver(athleteId)) {
     throw new Error(
       "Payment is not required for this class because the athlete has an approved or active cheer enrollment."
     )
@@ -212,7 +226,7 @@ export async function cancelClassSubscriptionsForAthlete(
   const enrollments = await fetchAllRows<EnrollmentRecord>((from, to) =>
     supabase
       .from("Enrollments")
-      .select("enrollment_id,stripe_subscription_id", { count: from === 0 ? "exact" : undefined })
+      .select("enrollment_id,stripe_customer_id,stripe_subscription_id", { count: from === 0 ? "exact" : undefined })
       .eq("athlete_id", athleteId)
       .in("status", currentClassEnrollmentStatuses)
       .order("enrollment_id", { ascending: true })
@@ -239,6 +253,9 @@ export async function cancelClassSubscriptionsForAthlete(
     if (!waivedEnrollment) {
       continue
     }
+
+    // A class Checkout page left open would charge for a class that is now free.
+    await expireOpenCheckouts(enrollment.stripe_customer_id, "class", enrollment.enrollment_id)
 
     const subscriptionId = waivedEnrollment.stripe_subscription_id as string | null
 
@@ -272,15 +289,118 @@ export async function cancelClassSubscriptionsForAthlete(
   }
 }
 
-export function ensureNoActiveSubscription(enrollment: EnrollmentRecord) {
-  const activeStatuses = ["active", "trialing"]
-
-  if (
-    enrollment.stripe_subscription_id &&
-    activeStatuses.includes(enrollment.subscription_status ?? "")
-  ) {
-    throw new Error("This enrollment already has an active subscription.")
+/**
+ * Asks for class payment again once no approved or active cheer enrollment
+ * covers the athlete. Their classes go back to "approved", which keeps their
+ * spot on the roster. Returns how many classes now need payment.
+ */
+export async function endClassPaymentWaiver(athleteId: string | number) {
+  if (await hasClassPaymentWaiver(athleteId)) {
+    return 0
   }
+
+  const { data, error } = await createAdminClient()
+    .from("Enrollments")
+    .update({ status: "approved", payment_status: null })
+    .eq("athlete_id", athleteId)
+    .eq("status", "active")
+    .eq("payment_status", "payment_not_required")
+    // A class whose old subscription was never cleaned up is still billed by it.
+    .is("stripe_subscription_id", null)
+    .select("enrollment_id")
+
+  if (error) {
+    throw new Error(error.message)
+  }
+
+  return data?.length ?? 0
+}
+
+/**
+ * Forgets a subscription or cheer waiver that has ended so the family can pay
+ * again. Does nothing while Stripe can still charge for the subscription.
+ */
+export async function clearEndedClassBilling(enrollmentId: string | number) {
+  const supabase = createAdminClient()
+  const { data, error } = await supabase
+    .from("Enrollments")
+    .select("athlete_id,stripe_subscription_id,payment_status")
+    .eq("enrollment_id", enrollmentId)
+    .maybeSingle()
+
+  if (error) {
+    throw new Error(error.message)
+  }
+
+  if (!data) {
+    return
+  }
+
+  const subscriptionId = data.stripe_subscription_id as string | null
+  const hasEndedBilling = subscriptionId
+    ? !(await isSubscriptionRunning(subscriptionId))
+    : data.payment_status === "payment_not_required" && !(await hasClassPaymentWaiver(data.athlete_id))
+
+  if (!hasEndedBilling) {
+    return
+  }
+
+  const update = supabase
+    .from("Enrollments")
+    .update({
+      stripe_subscription_id: null,
+      subscription_status: null,
+      current_period_start: null,
+      current_period_end: null,
+      payment_status: null,
+    })
+    .eq("enrollment_id", enrollmentId)
+  const { error: updateError } = await (subscriptionId
+    ? update.eq("stripe_subscription_id", subscriptionId)
+    : update.is("stripe_subscription_id", null))
+
+  if (updateError) {
+    throw new Error(updateError.message)
+  }
+}
+
+/**
+ * Makes sure a new class Checkout cannot charge a family twice. Throws when
+ * Stripe already has a running subscription for this enrollment.
+ */
+export async function prepareClassCheckout({
+  enrollment,
+  customerId,
+}: {
+  enrollment: EnrollmentRecord
+  customerId: string
+}) {
+  const enrollmentId = enrollment.enrollment_id
+
+  if (await isSubscriptionRunning(enrollment.stripe_subscription_id)) {
+    throw new Error(
+      "This enrollment already has a subscription. Manage it under Subscriptions & Payments."
+    )
+  }
+
+  // The family may have paid already without it being saved here. Save that
+  // subscription instead of starting another one.
+  const customerIds = [customerId, enrollment.stripe_customer_id].filter(
+    (id): id is string => Boolean(id)
+  )
+  const unsaved = (await getRunningSubscriptions(customerIds)).find((subscription) =>
+    isForEnrollment(subscription.metadata, "class", enrollmentId)
+  )
+
+  if (unsaved) {
+    await updateEnrollmentFromSubscription({ enrollmentId, subscription: unsaved })
+    throw new Error(
+      "This class already has a subscription. Refresh the page to see its current status."
+    )
+  }
+
+  await clearEndedClassBilling(enrollmentId)
+  await expireOpenCheckouts(customerId, "class", enrollmentId)
 }
 
 export function getClassBillingConfig(classRecord: ClassRecord) {
@@ -457,7 +577,7 @@ export async function updateEnrollmentFromSubscription({
   const supabase = createAdminClient()
   const { data: enrollment, error: enrollmentError } = await supabase
     .from("Enrollments")
-    .select("enrollment_id,athlete_id,stripe_subscription_id,payment_status")
+    .select("enrollment_id,athlete_id,status,stripe_subscription_id,payment_status")
     .eq("enrollment_id", enrollmentId)
     .maybeSingle()
 
@@ -469,23 +589,67 @@ export async function updateEnrollmentFromSubscription({
     throw new Error(`Enrollment ${enrollmentId} was not found.`)
   }
 
+  const savedSubscriptionId = enrollment.stripe_subscription_id as string | null
+  const isSavedSubscription = savedSubscriptionId === subscription.id
+
+  // A late event for a subscription this enrollment has already moved on from.
+  if (!isSavedSubscription && isEndedSubscription(subscription.status)) {
+    return
+  }
+
   if (enrollment.payment_status === "payment_not_required") {
-    // A class Checkout opened before cheer approval can finish after the
-    // waiver. Cancel that arriving subscription instead of orphaning it.
-    if (subscription.status !== "canceled") {
-      await cancelClassSubscription({ subscriptionId: subscription.id, enrollmentId, athleteId: enrollment.athlete_id })
+    if (subscription.status === "canceled") {
+      return
     }
+
+    if (await hasClassPaymentWaiver(enrollment.athlete_id)) {
+      // A class Checkout opened before cheer approval can finish after the
+      // waiver. Cancel that arriving subscription instead of orphaning it.
+      if (!isSavedSubscription) {
+        console.error("[updateEnrollmentFromSubscription] Canceling a new subscription for a class covered by cheer. Check whether its first payment needs a refund.", {
+          enrollmentId,
+          subscriptionId: subscription.id,
+        })
+      }
+      await cancelClassSubscription({ subscriptionId: subscription.id, enrollmentId, athleteId: enrollment.athlete_id })
+      return
+    }
+
+    // The cheer enrollment that covered this class has ended, so this is a
+    // real payment. Drop the old waiver and save the subscription.
+    const { error: waiverError } = await supabase
+      .from("Enrollments")
+      .update({ payment_status: null })
+      .eq("enrollment_id", enrollmentId)
+      .eq("payment_status", "payment_not_required")
+
+    if (waiverError) {
+      throw new Error(waiverError.message)
+    }
+  }
+
+  if (savedSubscriptionId && !isSavedSubscription && (await isSubscriptionRunning(savedSubscriptionId))) {
+    console.error("[updateEnrollmentFromSubscription] A second subscription is running for this enrollment. Cancel one of them in Stripe.", {
+      enrollmentId,
+      savedSubscriptionId,
+      subscriptionId: subscription.id,
+    })
     return
   }
 
-  if (enrollment.stripe_subscription_id && enrollment.stripe_subscription_id !== subscription.id) {
-    return
-  }
+  // Billing details stay current on a closed enrollment, but a Stripe event
+  // never reopens one that staff canceled or denied.
+  const closed = isClosedEnrollment(enrollment.status)
+  const enrollmentStatus = closed
+    ? (enrollment.status as string)
+    : getEnrollmentStatusFromSubscription(subscription.status, eventType)
 
-  const enrollmentStatus = getEnrollmentStatusFromSubscription(
-    subscription.status,
-    eventType
-  )
+  if (closed && !isSavedSubscription) {
+    console.error("[updateEnrollmentFromSubscription] A family subscribed to a closed enrollment. Cancel the subscription or reopen the enrollment.", {
+      enrollmentId,
+      subscriptionId: subscription.id,
+    })
+  }
   console.log("[updateEnrollmentFromSubscription]", {
     enrollmentId,
     subscriptionStatus: subscription.status,
@@ -528,8 +692,9 @@ export async function updateEnrollmentFromSubscription({
       subscription_status: subscription.status,
       current_period_start: period.currentPeriodStart,
       current_period_end: period.currentPeriodEnd,
-      // Subscription-only events contain no new invoice payment result.
-      ...(normalizedPaymentStatus !== null
+      // Subscription-only events contain no new invoice payment result. The
+      // last result still applies unless it was for a different subscription.
+      ...(normalizedPaymentStatus !== null || !isSavedSubscription
         ? { payment_status: normalizedPaymentStatus }
         : {}),
       status: enrollmentStatus,
@@ -537,8 +702,8 @@ export async function updateEnrollmentFromSubscription({
     .eq("enrollment_id", enrollmentId)
     .or("payment_status.is.null,payment_status.neq.payment_not_required")
 
-  update = enrollment.stripe_subscription_id
-    ? update.eq("stripe_subscription_id", enrollment.stripe_subscription_id)
+  update = savedSubscriptionId
+    ? update.eq("stripe_subscription_id", savedSubscriptionId)
     : update.is("stripe_subscription_id", null)
 
   const { data, error } = await update

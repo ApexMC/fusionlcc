@@ -12,7 +12,7 @@ export default function FAQCard({ icon, question, answer }: FAQCardProps) {
   const [isOpen, setIsOpen] = useState(false);
 
   return (
-    <div className="bg-white dark:bg-black rounded-lg shadow-md hover:shadow-lg transition-shadow duration-300 overflow-hidden mb-4">
+    <div className="festive-card festive-card-slim festive-card-stacked bg-white dark:bg-black rounded-lg shadow-md hover:shadow-lg transition-shadow duration-300 overflow-hidden mb-4">
       <button
         onClick={() => setIsOpen(!isOpen)}
         className="w-full px-6 py-4 text-left flex items-center justify-between gap-4"

@@ -1,0 +1,197 @@
+/* Limitmas: the seasonal Christmas theme. See lib/limitmas.ts for its end date.
+ *
+ * It is the dark theme plus decorations: globals.css gives `.limitmas` the same
+ * colors as `.dark`, and the `dark:` variant matches both.
+ *
+ * Cards get snow and lights when they are a <Card> or have `festive-card`.
+ * Short or edge-to-edge cards use `festive-card-slim`: lights along the top only.
+ * In a list of `festive-card-stacked` cards, only the first one has snow.
+ */
+
+@property --snow-depth {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+.limitmas {
+  color-scheme: dark;
+}
+
+/* In a layer so a card's own position and sizing utilities still win. */
+@layer components {
+  .limitmas :is(.festive-card, [data-slot="card"]) {
+    position: relative;
+    /* What overflow: hidden gave cards that are flex or grid items. */
+    min-width: 0;
+    min-height: 0;
+  }
+}
+
+/* Let the snow out of cards that clip their contents: 18px above and 4px to each
+ * side. Browsers without overflow-clip-margin cut the sides flush instead. */
+.limitmas :is(.festive-card, [data-slot="card"]).overflow-hidden {
+  overflow-x: clip;
+  overflow-y: visible;
+
+  @supports (overflow-clip-margin: 20px) {
+    overflow: clip;
+    overflow-clip-margin: 20px;
+  }
+}
+
+/* Edge-to-edge children were rounded by that clipping; round them directly. */
+.limitmas .festive-card.overflow-hidden > :first-child {
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+}
+
+.limitmas .festive-card.overflow-hidden > :last-child {
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+}
+
+/* ::before holds the snow and the steady bulbs; ::after holds the bulbs that fade
+ * on and off. Both overhang the card by 18px on top and 4px on each side, and the
+ * light frames are 9-slice images drawn to match. */
+.limitmas :is(.festive-card, [data-slot="card"])::before,
+.limitmas :is(.festive-card, [data-slot="card"])::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: -18px -4px 0;
+  pointer-events: none;
+  border-style: solid;
+  border-color: transparent;
+  border-width: 38px 24px 20px;
+  border-image: url("/images/limitmas/lights-steady.svg") 38 24 20 / 38px 24px
+    20px round;
+}
+
+/* The snow is three images that deepen together from the card's top edge: a
+ * 1200x30 strip, and a 40x38 piece for each end that folds over the rounded corner
+ * and down the side. The masks trim the strip to the same shoulders. Behind it all
+ * is the wire for the top bulbs, which shows until the snow covers it. */
+.limitmas :is(.festive-card, [data-slot="card"])::before {
+  /* The corners start nearer full size, so they always reach the card. */
+  --corner-depth: calc(0.4 + 0.6 * var(--snow-depth));
+  --corner-x: calc(4px * (1 - var(--corner-depth)));
+  --corner-y: calc(18px * (1 - var(--corner-depth)));
+  --corner-size: calc(40px * var(--corner-depth))
+    calc(38px * var(--corner-depth));
+
+  background:
+    url("/images/limitmas/snow-corner-left.webp") left var(--corner-x) top
+      var(--corner-y) / var(--corner-size) no-repeat border-box,
+    url("/images/limitmas/snow-corner-right.webp") right var(--corner-x) top
+      var(--corner-y) / var(--corner-size) no-repeat border-box,
+    url("/images/limitmas/snow-cap.webp")
+      calc(var(--snow-shift, 0px) + var(--snow-parent-shift, 0px))
+      calc(18px * (1 - var(--snow-depth))) / 1200px
+      calc(30px * var(--snow-depth)) repeat-x border-box,
+    linear-gradient(#3f7a5c, #3f7a5c) 50% 19.5px / calc(100% - 48px) 1px no-repeat
+      border-box;
+  mask:
+    url("/images/limitmas/snow-corner-left-mask.webp") left var(--corner-x) top
+      var(--corner-y) / var(--corner-size) no-repeat border-box,
+    url("/images/limitmas/snow-corner-right-mask.webp") right var(--corner-x) top
+      var(--corner-y) / var(--corner-size) no-repeat border-box,
+    linear-gradient(#000, #000) 50% 0 / calc(100% - 56px) 100% no-repeat border-box,
+    linear-gradient(#000, #000) 0 100% / 100% calc(100% - 30px) no-repeat border-box;
+  animation: limitmas-snow-collects 75s steps(40) both;
+}
+
+.limitmas :is(.festive-card, [data-slot="card"])::after {
+  border-image-source: url("/images/limitmas/lights-twinkle.svg");
+  animation: limitmas-twinkle 3.6s ease-in-out infinite alternate;
+}
+
+/* Each card shows a different stretch of the snow. The second set is for cards
+ * that are alone in a wrapper, such as a link in a grid. */
+.limitmas :is(.festive-card, [data-slot="card"]):nth-child(3n + 2) {
+  --snow-shift: -437px;
+}
+
+.limitmas :is(.festive-card, [data-slot="card"]):nth-child(3n) {
+  --snow-shift: -811px;
+}
+
+.limitmas :nth-child(4n + 2) > :is(.festive-card, [data-slot="card"]) {
+  --snow-parent-shift: -283px;
+}
+
+.limitmas :nth-child(4n + 3) > :is(.festive-card, [data-slot="card"]) {
+  --snow-parent-shift: -569px;
+}
+
+.limitmas :nth-child(4n) > :is(.festive-card, [data-slot="card"]) {
+  --snow-parent-shift: -907px;
+}
+
+/* Neighbouring cards should not blink together either. */
+.limitmas :is(.festive-card, [data-slot="card"]):nth-child(even)::after {
+  animation-delay: -2.1s;
+}
+
+/* Just the top strip of the frame. */
+.limitmas .festive-card-slim::before,
+.limitmas .festive-card-slim::after,
+.limitmas [data-slot="card"][data-size="sm"]::before,
+.limitmas [data-slot="card"][data-size="sm"]::after {
+  bottom: auto;
+  height: 38px;
+  border-bottom-width: 0;
+  border-image-width: 38px 24px 0;
+}
+
+.limitmas .festive-card-slim::before,
+.limitmas [data-slot="card"][data-size="sm"]::before {
+  border-image-source: url("/images/limitmas/lights-row.svg");
+}
+
+/* Snow only settles on the top card of a stack; the rest just hang their lights. */
+.limitmas .festive-card-stacked ~ .festive-card-stacked::before {
+  border-image-source: url("/images/limitmas/lights-row-bare.svg");
+  background: none;
+  mask: none;
+  animation: none;
+}
+
+.limitmas footer {
+  position: relative;
+}
+
+.limitmas footer::before {
+  content: "";
+  position: absolute;
+  inset: -25px 0 auto;
+  height: 42px;
+  pointer-events: none;
+  background: url("/images/limitmas/snow-cap.webp") 0 0 / 1680px 100% repeat-x;
+}
+
+@keyframes limitmas-snow-collects {
+  from {
+    --snow-depth: 0.55;
+  }
+  to {
+    --snow-depth: 1;
+  }
+}
+
+@keyframes limitmas-twinkle {
+  0%,
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .limitmas :is(.festive-card, [data-slot="card"])::before,
+  .limitmas :is(.festive-card, [data-slot="card"])::after {
+    animation: none;
+  }
+}

@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache"
 
 import { getAccountSession, requireAdminSession } from "@/lib/account/auth"
+import { getFamilyCustomerIds } from "@/lib/account/family-stripe"
+import { getRunningSubscriptions } from "@/lib/account/subscription-state"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { logAdminResult } from "@/lib/account/activity-log"
 
@@ -117,6 +119,32 @@ async function deleteParentAction(parentId: string): Promise<ActionResult> {
   requireAdminSession(await getAccountSession())
 
   const supabase = createAdminClient()
+
+  // Deleting the family does not stop Stripe, which would keep charging them
+  // with no account here to show for it.
+  try {
+    const { data: parent, error: parentError } = await supabase
+      .from("Parents")
+      .select("parent_id,user_id,stripe_customer_id")
+      .eq("parent_id", parentId)
+      .maybeSingle<{ parent_id: string | number; user_id: string | null; stripe_customer_id: string | null }>()
+
+    if (parentError) throw new Error(parentError.message)
+    if (!parent) return { ok: false, message: "That family could not be found." }
+
+    const running = await getRunningSubscriptions(await getFamilyCustomerIds(parent))
+
+    if (running.length) {
+      return {
+        ok: false,
+        message: `Stripe is still billing this family for ${running.length} ${running.length === 1 ? "subscription" : "subscriptions"}. Cancel billing in Stripe first, then delete the account.`,
+      }
+    }
+  } catch (billingError) {
+    console.error("Family billing could not be checked before deleting", billingError)
+    return { ok: false, message: "This family's billing could not be checked, so nothing was deleted. Please try again." }
+  }
+
   const { error } = await supabase
     .from("Parents")
     .delete()

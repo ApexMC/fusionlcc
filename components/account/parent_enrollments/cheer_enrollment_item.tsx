@@ -5,6 +5,7 @@ import { CreditCard, Eye, FileSignature } from "lucide-react"
 import { EnrollmentStatusBadge } from "@/components/account/enrollment_status_badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { isEndedSubscription } from "@/lib/account/customer-billing-types"
 import type { CheerEnrollmentDisplayRecord } from "@/lib/account/types"
 
 function StatusLine({ label, children }: { label: string; children: React.ReactNode }) {
@@ -35,11 +36,12 @@ export function CheerEnrollmentItem({
   onReviewContract: () => void
   onPay: () => void
 }) {
+  // A re-approved enrollment can still list subscriptions that have ended.
+  const hasBilling =
+    Boolean(enrollment.tuitionSubscriptionId || enrollment.feeSubscriptionId) &&
+    !isEndedSubscription(enrollment.subscriptionStatus ?? "")
   const canStartSubscription =
-    enrollment.status === "approved" &&
-    contractSigned &&
-    !enrollment.tuitionSubscriptionId &&
-    !enrollment.feeSubscriptionId
+    enrollment.status === "approved" && contractSigned && !hasBilling
   // Anyone may read a signed contract; signing needs full access.
   const canReviewContract =
     ["approved", "active"].includes(enrollment.status) && (contractSigned || canManage)

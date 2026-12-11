@@ -382,8 +382,9 @@ function ParentAthleteActions({
           <DialogHeader>
             <DialogTitle>Delete Athlete</DialogTitle>
             <DialogDescription>
-              Delete {athleteName} from this customer account. Existing
-              enrollment links may prevent deletion.
+              Delete {athleteName} from this customer account. Any Stripe
+              billing for them must be canceled first, and existing enrollment
+              links may prevent deletion.
             </DialogDescription>
           </DialogHeader>
           {error ? <div className="text-sm text-red-600">{error}</div> : null}

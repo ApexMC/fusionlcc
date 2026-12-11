@@ -5,8 +5,8 @@ import { revalidatePath } from "next/cache"
 import { logActivity } from "@/lib/account/activity-log"
 import { isMissingColumnError } from "@/lib/account/schema-errors"
 import { getAccountSession, requireAdminSession } from "@/lib/account/auth"
-import { fetchAllRows } from "@/lib/account/pagination"
-import { sendContactEmail } from "@/lib/contact/email"
+import { getClassFamilyEmails } from "@/lib/account/family-audiences"
+import { sendBulkFamilyEmail } from "@/lib/contact/email"
 import { normalizeLocalTime } from "@/lib/local_time"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getAccountUrl } from "@/lib/site_url"
@@ -29,10 +29,6 @@ const dayOfWeeks = [
 ] as const
 
 type DayOfWeek = (typeof dayOfWeeks)[number]
-
-type ParentEmailRow = {
-  email?: string | null
-}
 
 function isDayOfWeek(value: string): value is DayOfWeek {
   return dayOfWeeks.includes(value as DayOfWeek)
@@ -135,90 +131,85 @@ async function getScheduleSeason(seasonId: string) {
   }
 }
 
-async function getParentNotificationEmails() {
-  const supabase = createAdminClient()
-  let parentRows: ParentEmailRow[]
-
-  // Page through every parent: a single select stops at the API row limit,
-  // which would silently leave the remaining families out of the notice.
-  try {
-    parentRows = await fetchAllRows<ParentEmailRow>((from, to) =>
-      supabase
-        .from("Parents")
-        .select("email", { count: from === 0 ? "exact" : undefined })
-        .order("parent_id", { ascending: true })
-        .range(from, to)
-    )
-  } catch (error) {
-    return {
-      ok: false as const,
-      message: error instanceof Error ? error.message : "Parent emails could not be loaded.",
-      parentEmails: [],
-    }
+async function sendScheduleSeasonChangeNotice(
+  seasonName: string | null,
+  parentEmails: string[]
+): Promise<ActionResult> {
+  if (!parentEmails.length) {
+    const message = "No families with a class enrollment have an email address, so no one was emailed."
+    return { ok: true, message, emailedParentCount: 0, warning: message }
   }
 
-  const parentEmailsByAddress = new Map<string, string>()
-
-  parentRows.forEach((parent) => {
-    const parentEmail = parent.email?.trim()
-
-    if (parentEmail) {
-      parentEmailsByAddress.set(parentEmail.toLowerCase(), parentEmail)
-    }
+  const total = parentEmails.length
+  const { sent, error } = await sendBulkFamilyEmail({
+    recipients: parentEmails,
+    subject: `LCC Schedule Season Changed: ${formatSeason(
+      seasonName
+    )} now active`,
+    message: buildScheduleSeasonChangeMessage(seasonName),
   })
 
-  return {
-    ok: true as const,
-    message: "",
-    parentEmails: Array.from(parentEmailsByAddress.values()),
-  }
-}
-
-async function sendScheduleSeasonChangeNotice(
-  seasonName: string | null
-): Promise<ActionResult> {
-  const parentEmailResult = await getParentNotificationEmails()
-
-  if (!parentEmailResult.ok) {
+  if (error) {
+    console.error("Season change email failed", error)
     return {
       ok: false,
-      message: parentEmailResult.message,
-      emailedParentCount: 0,
-    }
-  }
-
-  if (!parentEmailResult.parentEmails.length) {
-    return {
-      ok: true,
-      message: "No parent email addresses were found.",
-      emailedParentCount: 0,
-      warning: "No parent email addresses were found.",
-    }
-  }
-
-  try {
-    await sendContactEmail({
-      email: process.env.CONTACT_FROM_EMAIL,
-      subject: `LCC Schedule Season Changed: ${formatSeason(
-        seasonName
-      )} now active`,
-      message: buildScheduleSeasonChangeMessage(seasonName),
-      bcc: parentEmailResult.parentEmails,
-    })
-  } catch (error) {
-    return {
-      ok: false,
-      message: getErrorMessage(error),
-      emailedParentCount: 0,
+      message: `${sent} of ${total} parents were emailed before the mail server failed: ${getErrorMessage(error)}`,
+      emailedParentCount: sent,
     }
   }
 
   return {
     ok: true,
-    message: `Emailed ${parentEmailResult.parentEmails.length} parent${
-      parentEmailResult.parentEmails.length === 1 ? "" : "s"
+    message: `Emailed ${total} enrolled parent${
+      total === 1 ? "" : "s"
     } to update enrollment schedules.`,
-    emailedParentCount: parentEmailResult.parentEmails.length,
+    emailedParentCount: total,
+  }
+}
+
+/**
+ * Puts the season flags back as they were before a failed switch, so families
+ * are not left without a schedule and staff can try again from the same page.
+ */
+async function undoSeasonSwitch({
+  seasonId,
+  previousSeasonIds,
+  reason,
+}: {
+  seasonId: string
+  previousSeasonIds: string[]
+  reason: string
+}): Promise<ActionResult> {
+  console.error("Schedule season switch failed", { seasonId, reason })
+
+  const supabase = createAdminClient()
+  let { error } = previousSeasonIds.includes(seasonId)
+    ? { error: null }
+    : await supabase
+        .from("ScheduleSeasons")
+        .update({ is_active: false })
+        .eq("season_id", seasonId)
+
+  if (!error && previousSeasonIds.length) {
+    ;({ error } = await supabase
+      .from("ScheduleSeasons")
+      .update({ is_active: true })
+      .in("season_id", previousSeasonIds))
+  }
+
+  revalidateClassSchedulePaths()
+
+  if (error) {
+    console.error("The previous schedule season could not be restored", error)
+    return {
+      ok: false,
+      message: `The switch failed and the previous season could not be turned back on. Reload this page and make sure a season is active, or families may not be able to register. Reason: ${reason}`,
+    }
+  }
+
+  return {
+    ok: false,
+    message: `The switch did not finish, so the previous season was kept and no parents were emailed. Please try again. Reason: ${reason}`,
   }
 }
 
@@ -246,16 +237,45 @@ export async function activateScheduleSeason(
   }
 
   const supabase = createAdminClient()
+  const { data: previousSeasons, error: previousError } = await supabase
+    .from("ScheduleSeasons")
+    .select("season_id")
+    .eq("is_active", true)
+
+  if (previousError) {
+    return {
+      ok: false,
+      message: previousError.message,
+    }
+  }
+
+  // Read the families before anything changes: the switch may update their
+  // enrollments, and if the list cannot be loaded it is still safe to retry.
+  let parentEmails: string[]
+  try {
+    parentEmails = await getClassFamilyEmails()
+  } catch (error) {
+    return {
+      ok: false,
+      message: `The season was not changed because the list of enrolled parents could not be loaded. Please try again. Reason: ${
+        error instanceof Error ? error.message : "Unknown error."
+      }`,
+    }
+  }
+
+  const undo = (reason: string) =>
+    undoSeasonSwitch({
+      seasonId: normalizedSeasonId,
+      previousSeasonIds: (previousSeasons ?? []).map((season) => String(season.season_id)),
+      reason,
+    })
   const { error: deactivateError } = await supabase
     .from("ScheduleSeasons")
     .update({ is_active: false })
     .neq("season_id", normalizedSeasonId)
 
   if (deactivateError) {
-    return {
-      ok: false,
-      message: deactivateError.message,
-    }
+    return undo(deactivateError.message)
   }
 
   const { error } = await supabase
@@ -264,10 +284,7 @@ export async function activateScheduleSeason(
     .eq("season_id", normalizedSeasonId)
 
   if (error) {
-    return {
-      ok: false,
-      message: error.message,
-    }
+    return undo(error.message)
   }
 
   const { error: rpcError } = await supabase.rpc(
@@ -279,19 +296,14 @@ export async function activateScheduleSeason(
   )
 
   if (rpcError) {
-    // The active flags above already changed, so refresh the views. Return
-    // the reason instead of throwing: thrown action errors are redacted in
-    // production and the admin would only see a generic failure.
-    revalidateClassSchedulePaths()
-
-    return {
-      ok: false,
-      message: `Unable to switch season: ${rpcError.message}`,
-    }
+    // Return the reason instead of throwing: thrown action errors are redacted
+    // in production and the admin would only see a generic failure.
+    return undo(rpcError.message)
   }
 
   const noticeResult = await sendScheduleSeasonChangeNotice(
-    scheduleSeason.season.season
+    scheduleSeason.season.season,
+    parentEmails
   )
 
   revalidateClassSchedulePaths()
@@ -303,8 +315,8 @@ export async function activateScheduleSeason(
   if (!noticeResult.ok) {
     return {
       ok: true,
-      message: `${activationMessage} Parent notification failed to send: ${noticeResult.message}`,
-      emailedParentCount: 0,
+      message: `${activationMessage} Not every parent was notified: ${noticeResult.message}`,
+      emailedParentCount: noticeResult.emailedParentCount ?? 0,
       warning: noticeResult.message,
     }
   }

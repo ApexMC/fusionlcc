@@ -5,6 +5,7 @@ import Script from "next/script"
 import { useTheme } from "next-themes"
 import { LoaderCircle, LockKeyhole } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { LIMITMAS_THEME } from "@/lib/limitmas"
 
 // Keep Stripe.js scoped to the billing payment form.
 type PaymentElement = { mount: (node: HTMLElement) => void; destroy: () => void; on: (event: string, callback: () => void) => void }
@@ -29,14 +30,15 @@ export function BillingPaymentForm({ clientSecret, publishableKey, stripeAccount
   const [saving, setSaving] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const { resolvedTheme } = useTheme()
+  const isDark = resolvedTheme === "dark" || resolvedTheme === LIMITMAS_THEME
 
   React.useEffect(() => {
     if (!scriptReady || !mountRef.current) return
     const stripe = (window as StripeWindow).Stripe?.(publishableKey, { stripeAccount })
     if (!stripe) return
     const elements = stripe.elements({ clientSecret, appearance: {
-      theme: resolvedTheme === "dark" ? "night" : "stripe",
-      variables: { borderRadius: "8px", fontFamily: "Arial, sans-serif", colorPrimary: resolvedTheme === "dark" ? "#fafafa" : "#18181b" },
+      theme: isDark ? "night" : "stripe",
+      variables: { borderRadius: "8px", fontFamily: "Arial, sans-serif", colorPrimary: isDark ? "#fafafa" : "#18181b" },
     } })
     const element = elements.create("payment", { layout: "tabs", wallets: { link: "never" } })
     element.on("ready", () => setElementReady(true))
@@ -44,7 +46,7 @@ export function BillingPaymentForm({ clientSecret, publishableKey, stripeAccount
     element.mount(mountRef.current)
     paymentRef.current = { stripe, elements }
     return () => { element.destroy(); paymentRef.current = null }
-  }, [scriptReady, clientSecret, publishableKey, stripeAccount, resolvedTheme])
+  }, [scriptReady, clientSecret, publishableKey, stripeAccount, isDark])
 
   async function save(event: React.FormEvent) {
     event.preventDefault()
