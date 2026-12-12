@@ -14,6 +14,15 @@
   initial-value: 1;
 }
 
+/* Where the snow plow has cleared a card, snow above this line is gone: 17px is
+ * down to the packed layer at the card's edge, 0 is untouched. Inherited so the
+ * plow can animate it on the card for the card's ::before. */
+@property --plow-floor {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 .limitmas {
   color-scheme: dark;
 }
@@ -71,7 +80,11 @@
 /* The snow is three images that deepen together from the card's top edge: a
  * 1200x30 strip, and a 40x38 piece for each end that folds over the rounded corner
  * and down the side. The masks trim the strip to the same shoulders. Behind it all
- * is the wire for the top bulbs, which shows until the snow covers it. */
+ * is the wire for the top bulbs, which shows until the snow covers it.
+ *
+ * The first mask layer is the snow plow's (snow-plow.tsx): on one side of --plow-x
+ * (the angles --plow-a to --plow-b) it hides the snow above --plow-floor, which
+ * leaves the lights below. Unset, it hides nothing. */
 .limitmas :is(.festive-card, [data-slot="card"])::before {
   /* The corners start nearer full size, so they always reach the card. */
   --corner-depth: calc(0.4 + 0.6 * var(--snow-depth));
@@ -92,12 +105,20 @@
     linear-gradient(#3f7a5c, #3f7a5c) 50% 19.5px / calc(100% - 48px) 1px no-repeat
       border-box;
   mask:
+    conic-gradient(
+        at var(--plow-x, 0px) var(--plow-floor),
+        #000 var(--plow-a, 0deg),
+        transparent 0 var(--plow-b, 0deg),
+        #000 0
+      )
+      border-box,
     url("/images/limitmas/snow-corner-left-mask.webp") left var(--corner-x) top
       var(--corner-y) / var(--corner-size) no-repeat border-box,
     url("/images/limitmas/snow-corner-right-mask.webp") right var(--corner-x) top
       var(--corner-y) / var(--corner-size) no-repeat border-box,
     linear-gradient(#000, #000) 50% 0 / calc(100% - 56px) 100% no-repeat border-box,
     linear-gradient(#000, #000) 0 100% / 100% calc(100% - 30px) no-repeat border-box;
+  mask-composite: intersect, add, add, add, add;
   animation: limitmas-snow-collects 75s steps(40) both;
 }
 
@@ -157,6 +178,35 @@
   animation: none;
 }
 
+/* Keep content clear of the bulbs, which reach about 13px into a card and glow a
+ * little past that. The shared <Card> pads 16px, or 12px when small, so cards that
+ * still have those defaults get 20px from each lit edge. A card or section that
+ * sets its own padding loses the default class (tailwind-merge drops it), so it is
+ * left alone. Custom festive cards use the `limitmas:` variant instead. */
+.limitmas [data-slot="card"].py-4 {
+  padding-block: 20px;
+}
+
+/* Small cards only have lights along the top. */
+.limitmas [data-slot="card"][data-size="sm"].py-4 {
+  padding-block: 18px 12px;
+}
+
+/* What the card's own has-* utilities do, which the rules above outrank. */
+.limitmas [data-slot="card"].py-4:has(> img:first-child) {
+  padding-top: 0;
+}
+
+.limitmas [data-slot="card"].py-4:has([data-slot="card-footer"]) {
+  padding-bottom: 0;
+}
+
+.limitmas
+  [data-slot="card"]:not([data-size="sm"])
+  > :is([data-slot="card-header"], [data-slot="card-content"]).px-4 {
+  padding-inline: 20px;
+}
+
 .limitmas footer {
   position: relative;
 }
@@ -168,6 +218,51 @@
   height: 42px;
   pointer-events: none;
   background: url("/images/limitmas/snow-cap.webp") 0 0 / 1680px 100% repeat-x;
+}
+
+/* The snow plow (snow-plow.tsx). Its script places these pieces. */
+.limitmas-plow-wheel {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.limitmas-plow-beacon {
+  animation: limitmas-beacon 0.45s ease-in-out infinite alternate;
+}
+
+.limitmas-plow-bit,
+.limitmas-plow-puff,
+.limitmas-plow-poof {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 50%;
+}
+
+.limitmas-plow-bit {
+  border-radius: 45% 55% 50% 50%;
+  background: radial-gradient(circle at 35% 30%, #fff, #dfe8f3 65%, #c3d0e0);
+}
+
+.limitmas-plow-puff {
+  width: 6px;
+  height: 6px;
+  background: radial-gradient(closest-side, rgb(225 230 238 / 0.5), transparent);
+}
+
+.limitmas-plow-poof {
+  width: 26px;
+  height: 18px;
+  background: radial-gradient(closest-side, rgb(255 255 255 / 0.75), transparent);
+}
+
+@keyframes limitmas-beacon {
+  from {
+    opacity: 0.15;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes limitmas-snow-collects {

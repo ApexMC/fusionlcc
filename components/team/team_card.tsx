@@ -39,7 +39,7 @@ function TeamCard({
         </div>
 
         {/* Basic Info */}
-        <div className="p-4">
+        <div className="p-4 limitmas:px-5 limitmas:pb-5">
           <div className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
             {member.name}
           </div>

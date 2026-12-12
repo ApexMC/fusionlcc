@@ -150,7 +150,7 @@ export default function MultiAthleteDiscountTable({
           </TableBody>
         </Table>
 
-        <div className="border-t border-zinc-200 bg-zinc-50 px-6 py-4 text-center text-sm leading-relaxed text-zinc-600 dark:border-white/10 dark:bg-zinc-900/50 dark:text-zinc-400">
+        <div className="border-t border-zinc-200 bg-zinc-50 px-6 py-4 limitmas:pb-5 text-center text-sm leading-relaxed text-zinc-600 dark:border-white/10 dark:bg-zinc-900/50 dark:text-zinc-400">
           The first enrollment is billed at the regular class rate. The second
           is $10 less, and every enrollment from the third onward is $15 per
           month.

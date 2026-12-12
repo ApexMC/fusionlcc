@@ -12,18 +12,26 @@ import {
 import { useLimitmasSeason } from "./use-limitmas-season"
 
 const Snowfall = dynamic(() => import("./snowfall"), { ssr: false })
+const SnowPlow = dynamic(() => import("./snow-plow"), { ssr: false })
 
 export function Limitmas() {
   const inSeason = useLimitmasSeason()
   const { theme, setTheme } = useTheme()
 
   // Covers a tab left open past the end of the season. Page loads after it are
-  // handled by limitmasExpiryScript.
+  // handled by limitmasThemeScript.
   React.useEffect(() => {
     if (theme === LIMITMAS_THEME && !isLimitmasSeason()) {
       setTheme(getThemeAfterLimitmas())
     }
   }, [inSeason, theme, setTheme])
 
-  return inSeason && theme === LIMITMAS_THEME ? <Snowfall /> : null
+  if (!inSeason || theme !== LIMITMAS_THEME) return null
+
+  return (
+    <>
+      <Snowfall />
+      <SnowPlow />
+    </>
+  )
 }

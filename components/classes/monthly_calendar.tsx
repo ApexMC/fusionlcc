@@ -247,7 +247,7 @@ export default function MonthlyCalendar({
       </div>
 
       <div className="festive-card festive-card-slim overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl shadow-zinc-200/60 dark:border-zinc-800 dark:bg-zinc-950 dark:shadow-black/20">
-        <div className="flex flex-col gap-4 border-b border-zinc-200 px-4 py-4 dark:border-zinc-800 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div className="flex flex-col gap-4 border-b border-zinc-200 px-4 py-4 limitmas:pt-5 dark:border-zinc-800 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="order-2 flex items-center gap-2 sm:order-1">
             <Button
               variant="outline"

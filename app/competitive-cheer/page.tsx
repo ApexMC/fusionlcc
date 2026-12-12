@@ -252,7 +252,7 @@ export default async function CompetitiveCheer() {
             {expectations.map((expectation) => (
               <div
                 key={expectation}
-                className="festive-card festive-card-slim flex items-start gap-3 rounded-lg border border-white/10 bg-white dark:bg-white/5 p-4"
+                className="festive-card festive-card-slim flex items-start gap-3 rounded-lg border border-white/10 bg-white dark:bg-white/5 p-4 limitmas:pt-5"
               >
                 <CheckCircle2 className="mt-1 size-5 shrink-0 text-orange-300" />
                 <p className="leading-7 text-zinc-700 dark:text-zinc-100">{expectation}</p>
