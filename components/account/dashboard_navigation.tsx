@@ -217,35 +217,42 @@ export function DashboardLinkGrid({
         const tone = item.tone ?? "default"
 
         return (
+          // Cards size themselves to their own width (container queries), so a
+          // narrow card in a two-column phone grid gets tighter type and padding.
           <Link
             key={item.href}
             href={item.href}
-            className="group block rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="group @container block rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             <Card
               className={cn(
-                "h-full rounded-lg bg-white transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md dark:bg-black",
+                "h-full gap-3 rounded-lg bg-white py-3 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md @[15rem]:gap-4 @[15rem]:py-4 limitmas:py-5 dark:bg-black",
                 tonePanelClassName[tone]
               )}
             >
-              <CardHeader className="flex flex-row items-start justify-between gap-3">
-                <div className="rounded-lg border bg-background p-2 text-foreground shadow-sm">
-                  <Icon className="size-5" />
+              <CardHeader className="flex flex-row items-start justify-between gap-3 px-3 @[15rem]:px-4 limitmas:px-5">
+                <div className="rounded-lg border bg-background p-1.5 text-foreground shadow-sm @[15rem]:p-2">
+                  <Icon className="size-4 @[15rem]:size-5" />
                 </div>
                 <ArrowRight className="mt-1 size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
               </CardHeader>
-              <CardContent className="flex flex-1 flex-col gap-3">
+              <CardContent className="flex flex-1 flex-col gap-2 px-3 @[15rem]:gap-3 @[15rem]:px-4 limitmas:px-5">
                 <div>
-                  <CardTitle className="text-lg font-semibold">
+                  <CardTitle className="text-base font-semibold @[15rem]:text-lg">
                     {item.title}
                   </CardTitle>
-                  <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground @[15rem]:mt-2 @[15rem]:text-sm @[15rem]:leading-6">
                     {item.description}
                   </p>
                 </div>
                 <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
                   {item.badge ? (
-                    <Badge variant={toneBadgeVariant[tone]}>{item.badge}</Badge>
+                    <Badge
+                      variant={toneBadgeVariant[tone]}
+                      className="whitespace-normal @[15rem]:whitespace-nowrap"
+                    >
+                      {item.badge}
+                    </Badge>
                   ) : null}
                   {item.detail ? (
                     <span className="text-xs text-muted-foreground">

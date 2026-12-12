@@ -183,7 +183,7 @@ export async function AdminDashboard({ session }: { session: AccountSession }) {
       </DashboardStatGrid>
       <TodayPanel today={data.today} todayDateKey={todayDateKey} now={data.generatedAt} />
       <div className="h-px w-full bg-border" />
-      <DashboardLinkGrid items={getAdminDashboardLinks(data)} />
+      <DashboardLinkGrid items={getAdminDashboardLinks(data)} className="grid-cols-2 gap-3 sm:gap-4" />
     </AccountDashboardFrame>
   )
 }
