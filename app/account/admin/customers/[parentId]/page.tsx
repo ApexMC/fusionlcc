@@ -189,7 +189,9 @@ async function FamilyBilling({ parent, familyName }: { parent: FamilyParent; fam
                   {multipleAccounts ? <span className="text-xs text-muted-foreground"> · {accountLabel(subscription.customerId)}</span> : null}
                 </span>
                 <span className="flex items-center gap-2 text-muted-foreground">
-                  {subscription.currentPeriodEnd ? `Renews ${formatDateTime(subscription.currentPeriodEnd)}` : null}
+                  {subscription.endsAt
+                    ? `Ends ${formatDateTime(subscription.endsAt)}`
+                    : subscription.currentPeriodEnd ? `Renews ${formatDateTime(subscription.currentPeriodEnd)}` : null}
                   <EnrollmentStatusBadge status={subscription.status} />
                 </span>
               </li>

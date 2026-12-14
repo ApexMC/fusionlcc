@@ -37,3 +37,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# subscription migration logs (contain customer and enrollment IDs)
+/migration-logs/

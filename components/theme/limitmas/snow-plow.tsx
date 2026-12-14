@@ -44,6 +44,7 @@ type Phase = "enter" | "ready" | "plow" | "pause" | "reverse" | "exit"
 
 type Parts = {
   root: HTMLDivElement
+  stage: HTMLDivElement
   puffs: HTMLDivElement
   plow: HTMLDivElement
   body: SVGGElement
@@ -81,6 +82,27 @@ function clearCard(card: HTMLElement) {
   PLOW_PROPERTIES.forEach((name) => card.style.removeProperty(name))
 }
 
+// The plow is drawn in page coordinates, so it scrolls with the page as part of
+// it. A card that scrolls inside its own box or is pinned in place (fixed or
+// sticky) would leave it behind, so those are skipped.
+function movesWithPage(card: HTMLElement) {
+  for (
+    let element: HTMLElement | null = card;
+    element && element !== document.body;
+    element = element.parentElement
+  ) {
+    const style = getComputedStyle(element)
+    if (style.position === "fixed" || style.position === "sticky") return false
+    if (
+      element !== card &&
+      /auto|scroll/.test(style.overflowX + style.overflowY)
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
 // A snowy card that is on screen, wide enough to drive along, and not covered.
 function pickCard(skip: Map<HTMLElement, Animation>, previous: Element | null) {
   const cards = document.querySelectorAll<HTMLElement>(CARD_SELECTOR)
@@ -96,6 +118,7 @@ function pickCard(skip: Map<HTMLElement, Animation>, previous: Element | null) {
       rect.top <= window.innerHeight - 40 &&
       // Lower cards in a stack have no snow.
       getComputedStyle(card, "::before").backgroundImage.includes("snow-cap") &&
+      movesWithPage(card) &&
       // Nothing, such as a dialog, is over the card's top edge.
       [0.15, 0.5, 0.85].every((at) => {
         const hit = document.elementFromPoint(
@@ -119,7 +142,8 @@ function runPlow(
   parts: Parts,
   onEnd: (completed: boolean) => void
 ) {
-  const { root, puffs, plow, body, wheels, pile, bits: bitLayer } = parts
+  const { root, stage, puffs, plow, body, wheels, pile, bits: bitLayer } =
+    parts
   const direction = Math.random() < 0.5 ? 1 : -1
   const style = getComputedStyle(card)
   const radiusOf = (value: string) => Math.min(24, parseFloat(value) || 0)
@@ -149,6 +173,7 @@ function runPlow(
   let frame = 0
   let ended = false
   let shownClearX = ""
+  let shownOffset = ""
 
   const toX = (u: number) => (direction > 0 ? u : width - u)
   const pileBack = () => plowU + BLADE_FRONT - 3
@@ -357,7 +382,16 @@ function runPlow(
     moving: boolean,
     time: number
   ) {
-    root.style.transform = `translate3d(${rect.left}px, ${rect.top}px, 0)`
+    // The card's place on the page. Both rects are read in the same frame, so
+    // scrolling does not change it: only the card moving on the page does.
+    const origin = root.getBoundingClientRect()
+    const offset = `translate3d(${rect.left - origin.left}px, ${
+      rect.top - origin.top
+    }px, 0)`
+    if (offset !== shownOffset) {
+      stage.style.transform = offset
+      shownOffset = offset
+    }
 
     const plowX = direction > 0 ? plowU : width - plowU - PLOW_WIDTH
     plow.style.opacity = String(opacity)
@@ -534,6 +568,7 @@ function startPlows(parts: Parts) {
 
 export default function SnowPlow() {
   const rootRef = React.useRef<HTMLDivElement>(null)
+  const stageRef = React.useRef<HTMLDivElement>(null)
   const puffsRef = React.useRef<HTMLDivElement>(null)
   const plowRef = React.useRef<HTMLDivElement>(null)
   const bodyRef = React.useRef<SVGGElement>(null)
@@ -544,6 +579,7 @@ export default function SnowPlow() {
 
   React.useEffect(() => {
     const root = rootRef.current
+    const stage = stageRef.current
     const puffs = puffsRef.current
     const plow = plowRef.current
     const body = bodyRef.current
@@ -553,6 +589,7 @@ export default function SnowPlow() {
     const bits = bitsRef.current
     if (
       !root ||
+      !stage ||
       !puffs ||
       !plow ||
       !body ||
@@ -566,6 +603,7 @@ export default function SnowPlow() {
 
     const parts = {
       root,
+      stage,
       puffs,
       plow,
       body,
@@ -590,27 +628,33 @@ export default function SnowPlow() {
     }
   }, [])
 
+  // Pinned to the top of the page rather than the screen, so the browser scrolls
+  // the plow along with its card instead of it catching up a frame later. As wide
+  // as the page and clipped there, so snow falling past a card at the edge of the
+  // screen cannot make the page scroll sideways.
   return (
     <div
       ref={rootRef}
       aria-hidden="true"
-      className="pointer-events-none invisible fixed top-0 left-0 z-40 print:hidden"
+      className="pointer-events-none invisible absolute top-0 left-0 z-40 h-0 w-full overflow-x-clip print:hidden"
     >
-      <div ref={puffsRef} />
-      <div ref={plowRef} className="absolute top-0 left-0 h-8 w-[50px]">
-        <PlowDrawing
-          bodyRef={bodyRef}
-          rearWheelRef={rearWheelRef}
-          frontWheelRef={frontWheelRef}
-        />
+      <div ref={stageRef} className="absolute top-0 left-0">
+        <div ref={puffsRef} />
+        <div ref={plowRef} className="absolute top-0 left-0 h-8 w-[50px]">
+          <PlowDrawing
+            bodyRef={bodyRef}
+            rearWheelRef={rearWheelRef}
+            frontWheelRef={frontWheelRef}
+          />
+        </div>
+        <div
+          ref={pileRef}
+          className="invisible absolute top-0 left-0 h-[15px] w-6 origin-bottom-left"
+        >
+          <PileDrawing />
+        </div>
+        <div ref={bitsRef} />
       </div>
-      <div
-        ref={pileRef}
-        className="invisible absolute top-0 left-0 h-[15px] w-6 origin-bottom-left"
-      >
-        <PileDrawing />
-      </div>
-      <div ref={bitsRef} />
     </div>
   )
 }

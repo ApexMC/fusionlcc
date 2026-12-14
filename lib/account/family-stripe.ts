@@ -40,7 +40,7 @@ export type FamilyBillingAccount = {
 export type FamilyStripeSummary = {
   accounts: FamilyBillingAccount[]
   invoices: FamilyInvoice[]
-  subscriptions: { id: string; customerId: string; status: string; label: string; currentPeriodEnd: number | null }[]
+  subscriptions: { id: string; customerId: string; status: string; label: string; currentPeriodEnd: number | null; endsAt: number | null }[]
 }
 
 type FamilyParentRef = {
@@ -187,6 +187,8 @@ export async function getFamilyStripeSummary(customerIds: string[]): Promise<Fam
         status: subscription.status,
         label: (productId ? productNames.get(productId) : null) ?? item?.price.nickname ?? "Subscription",
         currentPeriodEnd: item?.current_period_end ?? null,
+        // A subscription set to cancel ends instead of renewing.
+        endsAt: subscription.cancel_at ?? (subscription.cancel_at_period_end ? item?.current_period_end ?? null : null),
       }
     }),
   }
