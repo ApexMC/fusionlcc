@@ -9,6 +9,8 @@ import { columns, type Parent } from "./columns"
 import { EnrollmentStatusBadge } from "@/components/account/enrollment_status_badge"
 import { PaymentStatusBadge, paymentStatusDotClasses } from "@/components/account/parents/payment_status_badge"
 import { DataTable } from "./data-table"
+import { CustomerListSkeleton } from "./customer_list_skeleton"
+import { LoadingRegion } from "@/components/account/skeletons"
 import { FamilyQuickActions } from "./family_quick_actions"
 import { Button } from "@/components/ui/button"
 import {
@@ -631,7 +633,6 @@ export default function ParentList({
   initialProgramFilter?: string
 }) {
   const [data, setData] = useState<CustomerPage | null>(null);
-  const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -643,6 +644,12 @@ export default function ParentList({
     program: initialProgramFilter,
   });
   const { toast } = useToast()
+  const requestUrl = buildCustomerQuery(filters, debouncedSearch, page)
+  const requestKey = `${requestUrl}#${reloadKey}`
+  // The request whose answer (data or error) is on screen. Anything newer,
+  // including a search still being typed, means the rows are about to change.
+  const [settledKey, setSettledKey] = useState<string | null>(null)
+  const loading = settledKey !== requestKey || search.trim() !== debouncedSearch.trim()
 
   function removeAthlete(parentId: string, athleteId: string) {
     setData((current) => current && {
@@ -663,7 +670,7 @@ export default function ParentList({
   useEffect(() => {
     const controller = new AbortController()
 
-    readCustomerPage(buildCustomerQuery(filters, debouncedSearch, page), controller.signal)
+    readCustomerPage(requestUrl, controller.signal)
       .then((next) => {
         setData(next)
         setError(null)
@@ -674,11 +681,11 @@ export default function ParentList({
         setError(err instanceof Error ? err.message : String(err))
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
+        if (!controller.signal.aborted) setSettledKey(requestKey)
       })
 
     return () => controller.abort()
-  }, [filters, debouncedSearch, page, reloadKey]);
+  }, [requestUrl, requestKey, page]);
 
   const program = data?.program ?? filters.program
   const activeFilters = useMemo(() => ({ ...filters, program }), [filters, program])
@@ -700,7 +707,6 @@ export default function ParentList({
     if (merged.program !== "all" && merged.payment === "no_enrollments") {
       merged.payment = "all"
     }
-    setLoading(true)
     setPage(1)
     setFilters(merged)
     syncFiltersToUrl(merged, search)
@@ -733,10 +739,10 @@ export default function ParentList({
 
   if (loading && !data) {
     return (
-      <div className="rounded-xl border p-6 text-sm text-muted-foreground" role="status">
-        Loading customer accounts…
-      </div>
-    );
+      <LoadingRegion label="Loading customer accounts…" className="w-full">
+        <CustomerListSkeleton />
+      </LoadingRegion>
+    )
   }
 
   if (error && !data) {
@@ -747,10 +753,7 @@ export default function ParentList({
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => {
-            setLoading(true)
-            setReloadKey((key) => key + 1)
-          }}
+          onClick={() => setReloadKey((key) => key + 1)}
         >
           <RefreshCw className="size-4" aria-hidden="true" />
           Try again
@@ -773,6 +776,7 @@ export default function ParentList({
         totalCount={data?.total ?? 0}
         matchedCount={data?.matched ?? 0}
         manualFiltering
+        loading={loading}
         countNoun="families"
         getRowId={(parent) => String(parent.parent_id)}
         getSearchText={getCustomerAccountSearchText}
@@ -791,10 +795,7 @@ export default function ParentList({
             page={data?.page ?? 1}
             pageCount={data?.pageCount ?? 1}
             loading={loading}
-            onPageChange={(next) => {
-              setLoading(true)
-              setPage(next)
-            }}
+            onPageChange={setPage}
           />
         }
         toolbar={
@@ -854,7 +855,15 @@ export default function ParentList({
                 Clear filters
               </button>
             </span>
-          ) : undefined
+          ) : search.trim() ? (
+            <span>
+              No families match &ldquo;{search.trim()}&rdquo;. Try a parent, athlete or program name.
+            </span>
+          ) : (
+            <span>
+              No customer accounts yet. Use the + button above to add the first family.
+            </span>
+          )
         }
         renderMobileBadge={(parent) =>
           parent.payment ? <PaymentStatusBadge status={parent.payment.status} /> : null

@@ -7,6 +7,7 @@ import { SectionLink } from "@/components/navigation/section-link"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 
 export type DashboardNavItem = {
@@ -25,6 +26,8 @@ export type DashboardStat = {
   detail?: string
   href?: string
   tone?: "default" | "warning" | "danger" | "success"
+  /** Still loading: show placeholders for the value and detail. */
+  pending?: boolean
 }
 
 const toneBadgeVariant = {
@@ -152,14 +155,24 @@ export function DashboardStatCard({ stat }: { stat: DashboardStat }) {
           <ArrowRight className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
         ) : null}
       </div>
-      <div className="mt-2 text-2xl font-bold text-zinc-900 dark:text-zinc-50">
-        {stat.value}
-      </div>
-      {stat.detail ? (
-        <div className="mt-1 text-xs leading-5 text-muted-foreground">
-          {stat.detail}
-        </div>
-      ) : null}
+      {stat.pending ? (
+        <>
+          <span role="status" className="sr-only">Loading {stat.label}</span>
+          <Skeleton className="mt-3 mb-1 h-6 w-20" />
+          <Skeleton className="mt-2 mb-1 h-3 w-32" />
+        </>
+      ) : (
+        <>
+          <div className="mt-2 text-2xl font-bold tabular-nums text-zinc-900 dark:text-zinc-50">
+            {stat.value}
+          </div>
+          {stat.detail ? (
+            <div className="mt-1 text-xs leading-5 text-muted-foreground">
+              {stat.detail}
+            </div>
+          ) : null}
+        </>
+      )}
     </div>
   )
 

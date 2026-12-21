@@ -35,6 +35,7 @@ import {
 import { useToast } from "@/components/ui/toast"
 import { formatPhoneNumber } from "@/functions/shared_functions"
 import { formatEnrollmentRequestDateTime } from "@/lib/account/enrollment_presentation"
+import { withStatusOverride } from "@/lib/account/optimistic"
 import type {
   AdminEnrollmentAthleteOption,
   ClassScheduleDisplayRecord,
@@ -133,7 +134,12 @@ export function EnrollmentManagement({
   }
 
   async function updateStatus(enrollmentId: string, nextStatus: string) {
+    const previousStatus = localStatuses[enrollmentId]
+    const rollBack = () =>
+      setLocalStatuses((current) => withStatusOverride(current, enrollmentId, previousStatus))
     setBusyId(enrollmentId)
+    // Optimistic: the row moves to its new status now and rolls back on error.
+    setLocalStatuses((current) => withStatusOverride(current, enrollmentId, nextStatus))
 
     try {
       const result = await updateEnrollmentAdminStatus({
@@ -142,6 +148,7 @@ export function EnrollmentManagement({
       })
 
       if (!result.ok) {
+        rollBack()
         toast({
           title: "Status update failed",
           description: result.message,
@@ -164,6 +171,7 @@ export function EnrollmentManagement({
       router.refresh()
       return true
     } catch (error) {
+      rollBack()
       toast({
         title: "Status update failed",
         description:

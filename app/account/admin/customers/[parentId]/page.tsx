@@ -12,6 +12,7 @@ import {
 import { AccountDashboardFrame, AccountSectionHeader } from "@/components/account/dashboard_navigation"
 import { adminDashboardRoutes } from "@/components/account/dashboard_routes"
 import { EnrollmentStatusBadge } from "@/components/account/enrollment_status_badge"
+import { ListRowsSkeleton, LoadingRegion } from "@/components/account/skeletons"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { formatPhoneNumber } from "@/functions/shared_functions"
@@ -26,6 +27,7 @@ import { getFamilyCustomerIds, getFamilyStripeSummary } from "@/lib/account/fami
 import { fetchCoachProfiles } from "@/lib/account/data/time-clock"
 import { organizationTimeZone } from "@/lib/date_keys"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { FamilyBillingSkeleton } from "./family_skeletons"
 
 type FamilyParent = {
   parent_id: string | number
@@ -204,7 +206,7 @@ async function FamilyBilling({ parent, familyName }: { parent: FamilyParent; fam
         <h3 className="text-sm font-semibold">Recent invoices</h3>
         {summary.invoices.length ? (
           <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm tabular-nums">
               <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
                 <tr>
                   <th className="px-3 py-2 font-medium">Date</th>
@@ -398,7 +400,9 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ p
       <Suspense
         fallback={
           <SectionCard title="Billing" icon={CreditCard}>
-            <p className="text-sm text-muted-foreground">Loading Stripe billing…</p>
+            <LoadingRegion label="Loading Stripe billing…">
+              <FamilyBillingSkeleton />
+            </LoadingRegion>
           </SectionCard>
         }
       >
@@ -427,7 +431,13 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ p
           )}
         </SectionCard>
         <SectionCard title="Recent activity" icon={NotebookPen}>
-          <Suspense fallback={<p className="text-sm text-muted-foreground">Loading activity…</p>}>
+          <Suspense
+            fallback={
+              <LoadingRegion label="Loading activity…">
+                <ListRowsSkeleton rows={3} />
+              </LoadingRegion>
+            }
+          >
             <FamilyActivity parentId={parentId} />
           </Suspense>
         </SectionCard>

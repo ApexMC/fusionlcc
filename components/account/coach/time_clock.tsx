@@ -168,7 +168,7 @@ export function CoachTimeClock({
             </div>
             <div className="mt-4 flex items-end gap-3">
               <Timer className="mb-1 size-5 text-muted-foreground" />
-              <div className="text-3xl font-semibold">
+              <div className="text-3xl font-semibold tabular-nums">
                 {activeEntry
                   ? formatDuration(getDurationMinutes(activeEntry, now))
                   : "Ready"}

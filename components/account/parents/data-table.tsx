@@ -23,6 +23,7 @@ import {
 import AddParentCard from "@/components/account/parents/add_parent"
 import { Card } from "@/components/ui/card"
 import { MobileDataTable } from "@/components/account/parents/mobile-data-table"
+import { TableSkeletonRows, type SkeletonColumn } from "@/components/account/skeletons"
 import { matchesSearchQuery } from "@/lib/search-text"
 
 interface DataTableProps<TData, TValue> {
@@ -49,6 +50,8 @@ interface DataTableProps<TData, TValue> {
   matchedCount?: number
   /** Rendered under the table, e.g. paging controls. */
   footer?: React.ReactNode
+  /** New rows are on the way: show placeholder rows instead of stale ones. */
+  loading?: boolean
 }
 
 export { matchesSearchQuery } from "@/lib/search-text"
@@ -72,6 +75,7 @@ export function DataTable<TData, TValue>({
   manualFiltering = false,
   matchedCount,
   footer,
+  loading = false,
 }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = React.useState<SortingState>([])
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
@@ -100,6 +104,13 @@ export function DataTable<TData, TValue>({
     },
     getCoreRowModel: getCoreRowModel(),
   })
+
+  const visibleRows = table.getRowModel().rows
+  // Keep the table about the same height while it reloads.
+  const skeletonRowCount = Math.min(Math.max(visibleRows.length, 3), 8)
+  const skeletonColumns: SkeletonColumn[] = table
+    .getVisibleLeafColumns()
+    .map((column) => (column.id === "actions" ? { shape: "icon" } : ""))
 
   const isUnifiedSearch = Boolean(getSearchText)
   const lastNameColumn = table.getColumn("last_name")
@@ -155,7 +166,7 @@ export function DataTable<TData, TValue>({
             />
             {toolbar}
           </div>
-          <p className="text-sm text-muted-foreground" aria-live="polite">
+          <p className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
             {(manualFiltering && matchedCount !== undefined
               ? matchedCount
               : table.getFilteredRowModel().rows.length
@@ -165,7 +176,9 @@ export function DataTable<TData, TValue>({
         </div>
         <div className="md:hidden">
           <MobileDataTable
-            rows={table.getRowModel().rows}
+            rows={visibleRows}
+            loading={loading}
+            skeletonRowCount={Math.min(skeletonRowCount, 4)}
             getRowId={getRowId}
             expandedRowId={expandedRowId}
             onExpandedRowIdChange={setExpandedRowId}
@@ -195,8 +208,10 @@ export function DataTable<TData, TValue>({
               ))}
             </TableHeader>
             <TableBody>
-              {table.getRowModel().rows?.length ? (
-                table.getRowModel().rows.map((row) => {
+              {loading ? (
+                <TableSkeletonRows columns={skeletonColumns} rows={skeletonRowCount} />
+              ) : visibleRows.length ? (
+                visibleRows.map((row) => {
                   const rowId = getRowId?.(row.original) ?? row.id
                   const isExpanded = expandedRowId === rowId
                   const expandedContent = isExpanded ? renderExpandedRow?.(row.original) : null
@@ -233,7 +248,9 @@ export function DataTable<TData, TValue>({
                             colSpan={row.getVisibleCells().length}
                             className="whitespace-normal bg-muted/30 p-4"
                           >
-                            {expandedContent}
+                            <div className="animate-in fade-in-0 slide-in-from-top-1 duration-200 ease-out motion-reduce:slide-in-from-top-0">
+                              {expandedContent}
+                            </div>
                           </TableCell>
                         </TableRow>
                       ) : null}

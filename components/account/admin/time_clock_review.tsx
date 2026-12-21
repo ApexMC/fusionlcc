@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/table"
 import { useToast } from "@/components/ui/toast"
 import { formatPhoneNumber } from "@/functions/shared_functions"
+import { withStatusOverride } from "@/lib/account/optimistic"
 import type {
   AdminCoachTimeClockGroup,
   AdminTimeClockReviewData,
@@ -429,7 +430,12 @@ export function AdminTimeClockReview({
   }
 
   async function updateStatus(entryId: string, status: "approved" | "denied") {
+    const previousStatus = localStatuses[entryId]
+    const rollBack = () =>
+      setLocalStatuses((current) => withStatusOverride(current, entryId, previousStatus))
     setBusyId(entryId)
+    // Optimistic: the punch shows its new status now and rolls back on error.
+    setLocalStatuses((current) => withStatusOverride(current, entryId, status))
 
     try {
       const result = await updateCoachTimeClockEntryStatus({
@@ -438,6 +444,7 @@ export function AdminTimeClockReview({
       })
 
       if (!result.ok) {
+        rollBack()
         toast({
           title: "Punch update failed",
           description: result.message,
@@ -446,10 +453,6 @@ export function AdminTimeClockReview({
         return
       }
 
-      setLocalStatuses((current) => ({
-        ...current,
-        [entryId]: status,
-      }))
       toast({
         title: "Punch updated",
         description: result.message,
@@ -457,6 +460,7 @@ export function AdminTimeClockReview({
       })
       router.refresh()
     } catch (error) {
+      rollBack()
       toast({
         title: "Punch update failed",
         description:

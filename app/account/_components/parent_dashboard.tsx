@@ -344,9 +344,9 @@ export async function ParentDashboard({
             <DashboardStatCard
               stat={{
                 label: "Account credit",
-                value: "…",
+                value: "",
                 href: creditBalanceHref,
-                detail: "Loading your billing balance",
+                pending: true,
               }}
             />
           }

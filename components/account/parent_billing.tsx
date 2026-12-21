@@ -1,14 +1,16 @@
 "use client"
 
 import * as React from "react"
-import { CreditCard, Download, FileSpreadsheet, FileText, LoaderCircle, Plus, Printer, ReceiptText, RefreshCw, Wallet } from "lucide-react"
+import { CreditCard, Download, FileSpreadsheet, FileText, History, LoaderCircle, Plus, Printer, ReceiptText, RefreshCw, Wallet } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { useToast } from "@/components/ui/toast"
 import { BillingPaymentForm } from "@/components/account/billing_payment_form"
 import { ParentCreditHistory } from "@/components/account/parent_credit_history"
+import { LoadingRegion } from "@/components/account/skeletons"
 import { formatBillingMoney, isEndedSubscription } from "@/lib/account/customer-billing-types"
 import type { BillingCreditPage, BillingInvoice, BillingInvoiceDetail, BillingInvoicePage, BillingSubscription, CustomerBillingData } from "@/lib/account/customer-billing-types"
 import { getDateKeyInTimeZone, organizationTimeZone } from "@/lib/date_keys"
@@ -179,7 +181,7 @@ export function ParentBilling() {
         <Button variant="outline" size="sm" disabled={loading || Boolean(busy)} onClick={() => void load()}><RefreshCw className={loading ? "animate-spin" : ""} />Refresh billing</Button>
       </div>
       {error ? <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm">{error} {data ? "The information below may be out of date." : ""}</div> : null}
-      {loading && !data ? <Card className="rounded-lg bg-white dark:bg-black"><CardContent className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" />Loading billing information…</CardContent></Card> : null}
+      {loading && !data ? <BillingSkeleton /> : null}
       {data ? <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         <Card className="@container/billing-card min-h-0 max-h-[32rem] rounded-lg bg-white dark:bg-black">
           <CardHeader className="flex shrink-0 flex-wrap items-center justify-between gap-3 sm:flex-row">
@@ -318,4 +320,41 @@ function YearEndStatement() {
       <Button asChild variant="outline" size="sm"><a href={href("csv")} download><FileSpreadsheet />Download CSV</a></Button>
     </CardContent>
   </Card>
+}
+
+/** The four billing cards before Stripe answers, with their real titles. */
+function BillingSkeleton() {
+  const cards = [
+    { title: "Subscriptions", icon: null },
+    { title: "Credit balance & history", icon: History },
+    { title: "Payment methods", icon: CreditCard },
+    { title: "Invoice history", icon: FileText },
+  ]
+
+  return (
+    <LoadingRegion label="Loading billing information…" className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2 [&>*]:min-w-0">
+      {cards.map(({ title, icon: Icon }) => (
+        <Card key={title} className="rounded-lg bg-white dark:bg-black">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+            <CardTitle className="flex items-center gap-2 text-lg">{Icon ? <Icon className="size-4" /> : null}{title}</CardTitle>
+            {Icon ? null : <Skeleton className="h-9 w-48 rounded-lg" />}
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {Array.from({ length: 2 }, (_, index) => (
+              <div key={index} className="flex items-center justify-between gap-3 rounded-lg border bg-background p-4">
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <Skeleton className="h-4 w-32" />
+                    <Skeleton className="h-5 w-16 rounded-full" />
+                  </div>
+                  <Skeleton className="h-3 w-40" />
+                </div>
+                <Skeleton className="h-7 w-24 rounded-lg" />
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ))}
+    </LoadingRegion>
+  )
 }

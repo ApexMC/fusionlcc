@@ -159,7 +159,7 @@ async function RecurringRevenueStat() {
 }
 
 function LoadingStat({ label }: { label: string }) {
-  return <DashboardStatCard stat={{ label, value: "…", detail: "Loading from Stripe" }} />
+  return <DashboardStatCard stat={{ label, value: "", pending: true }} />
 }
 
 export async function AdminDashboard({ session }: { session: AccountSession }) {

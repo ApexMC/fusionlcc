@@ -50,8 +50,11 @@
   --font-heading: var(--font-sans);
 }
 
-html {
-  scroll-behavior: smooth;
+/* Smooth in-page jumps, unless the visitor asked for reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 :root {

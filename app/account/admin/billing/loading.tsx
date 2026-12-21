@@ -1,0 +1,46 @@
+import { CreditCard } from "lucide-react"
+
+import { AccountPageSkeleton } from "@/components/account/page_skeleton"
+import { TableCardSkeleton } from "@/components/account/skeletons"
+
+export default function BillingLoading() {
+  return (
+    <AccountPageSkeleton
+      title="Billing"
+      description="Maintain billing settings, Stripe prices, and billing days by class and cheer team."
+      icon={CreditCard}
+      className="max-w-[90rem]"
+    >
+      <TableCardSkeleton
+        title="Program Billing"
+        action
+        toolbar={false}
+        columns={[
+          "Class",
+          "Type",
+          "Description",
+          "Bill Day",
+          "Stripe Price",
+          { label: "Status", shape: "badge" },
+          { align: "right", shape: "control" },
+        ]}
+      />
+      <TableCardSkeleton
+        title="Cheer Billing"
+        action
+        toolbar={false}
+        rows={4}
+        columns={[
+          "Team",
+          "Type",
+          "Description",
+          "Bill Day",
+          "Tuition Price",
+          "Fee Price",
+          { label: "Status", shape: "badge" },
+          { align: "right", shape: "control" },
+        ]}
+      />
+    </AccountPageSkeleton>
+  )
+}

@@ -83,7 +83,7 @@ export function CollectedRevenueChart({ months, currency }: { months: RevenueMon
       <details className="rounded-lg border">
         <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Show as table</summary>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-sm tabular-nums">
             <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
               <tr>
                 <th className="px-3 py-2 font-medium">Month</th>

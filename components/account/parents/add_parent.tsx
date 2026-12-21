@@ -105,7 +105,7 @@ export default function AddParentCard({
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-                <Button className="bg-transparent hover:bg-zinc-300 text-white font-bold" type="button" variant="outline"><Plus className="w-4 h-4 text-zinc-500 dark:text-zinc-400" /></Button>
+                <Button className="bg-transparent hover:bg-zinc-300 text-white font-bold" type="button" variant="outline" aria-label="Add parent" title="Add parent"><Plus className="w-4 h-4 text-zinc-500 dark:text-zinc-400" /></Button>
             </DialogTrigger>
             <DialogContent className="sm:max-w-sm">
                 <form onSubmit={handleSubmit}>

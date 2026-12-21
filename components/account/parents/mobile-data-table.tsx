@@ -4,6 +4,7 @@ import { flexRender, type Row } from "@tanstack/react-table"
 import * as React from "react"
 import { ChevronDown } from "lucide-react"
 
+import { MobileRowsSkeleton } from "@/components/account/skeletons"
 import { Button } from "@/components/ui/button"
 import { CardContent } from "@/components/ui/card"
 
@@ -15,6 +16,9 @@ type MobileDataTableProps<TData> = {
   renderExpandedRow?: (row: TData) => React.ReactNode
   renderBadge?: (row: TData) => React.ReactNode
   emptyState?: React.ReactNode
+  /** Show placeholder cards instead of `rows`. */
+  loading?: boolean
+  skeletonRowCount?: number
 }
 
 function getRecordValue<TData>(row: TData, key: string) {
@@ -80,11 +84,15 @@ export function MobileDataTable<TData>({
   renderExpandedRow,
   renderBadge,
   emptyState,
+  loading = false,
+  skeletonRowCount = 3,
 }: MobileDataTableProps<TData>) {
   return (
     <CardContent className="w-full max-h-[min(38rem,65svh)] min-h-0 overflow-y-auto overscroll-contain scrollbar-gutter:stable">
       <div className="space-y-3">
-        {rows.length ? (
+        {loading ? (
+          <MobileRowsSkeleton rows={skeletonRowCount} />
+        ) : rows.length ? (
           rows.map((row) => {
             const rowId = getRowId?.(row.original) ?? row.id
             const isExpanded = expandedRowId === rowId
@@ -150,7 +158,7 @@ export function MobileDataTable<TData>({
                       />
                     </Button>
                     {isExpanded ? (
-                      <div className="mt-3 space-y-3">
+                      <div className="mt-3 space-y-3 animate-in fade-in-0 slide-in-from-top-1 duration-200 ease-out motion-reduce:slide-in-from-top-0">
                         {detailCells.length ? (
                           <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
                             {detailCells.map((cell) => (
