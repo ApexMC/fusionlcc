@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 
 import { sendContactEmail } from "@/lib/contact/email"
+import { contactFormMessage } from "@/lib/contact/messages"
 import { isCrossSiteRequest } from "@/lib/site_url"
 
 const limits = { name: 120, email: 254, subject: 150, message: 5000 } as const
@@ -49,8 +50,7 @@ export async function POST(request: Request) {
   try {
     await sendContactEmail({
       email,
-      subject: `LCC Contact Form: ${subject}`,
-      message: `Name: ${name}\nEmail: ${email}\n\nMessage: ${message}`,
+      message: contactFormMessage(name, email, subject, message),
     })
   } catch (error) {
     console.error("Contact form email failed", error)

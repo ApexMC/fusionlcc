@@ -4,7 +4,8 @@ import { logActivity } from "@/lib/account/activity-log"
 import { getAccountSession, requireAdminSession } from "@/lib/account/auth"
 import { formatBillingMoney } from "@/lib/account/customer-billing-types"
 import { getFamilyCustomerIds, getOpenInvoices } from "@/lib/account/family-stripe"
-import { sendContactEmail } from "@/lib/contact/email"
+import { getParentEmailAddress, sendContactEmail } from "@/lib/contact/email"
+import { paymentReminderMessage } from "@/lib/contact/messages"
 import { getAccountUrl } from "@/lib/site_url"
 import { createAdminClient } from "@/lib/supabase/admin"
 
@@ -49,7 +50,8 @@ export async function sendPaymentReminder(parentId: string): Promise<ActionResul
 
   if (error) return { ok: false, message: error.message }
   if (!parent) return { ok: false, message: "That family could not be found." }
-  if (!parent.email) return { ok: false, message: "This family has no email address on file." }
+  const parentEmail = getParentEmailAddress(parent.email)
+  if (!parentEmail) return { ok: false, message: "This family has no usable email address on file." }
   let invoices
   try {
     // Every Stripe customer that bills this family, not just the parent's own.
@@ -61,7 +63,9 @@ export async function sendPaymentReminder(parentId: string): Promise<ActionResul
     return { ok: false, message: "Stripe invoices could not be loaded. Try again." }
   }
 
-  const payable = invoices.filter((invoice) => invoice.hostedInvoiceUrl)
+  const payable = invoices.flatMap(({ hostedInvoiceUrl, ...invoice }) =>
+    hostedInvoiceUrl ? [{ ...invoice, url: hostedInvoiceUrl }] : []
+  )
   if (!payable.length) {
     return { ok: false, message: "This family has no open invoices to pay." }
   }
@@ -73,50 +77,36 @@ export async function sendPaymentReminder(parentId: string): Promise<ActionResul
   const totalLabel = [...totalsByCurrency]
     .map(([currency, amount]) => formatBillingMoney(amount, currency))
     .join(" + ")
-  const greeting = parent.first_name ? `Hi ${parent.first_name},` : "Hello,"
-  const lines = payable.map((invoice) => {
-    const due = formatDueDate(invoice.dueDate)
-    return [
-      `- ${invoice.description ?? `Invoice ${invoice.number ?? ""}`.trim()}: ${formatBillingMoney(invoice.amountRemaining, invoice.currency)}${due ? ` (due ${due})` : ""}`,
-      `  Pay securely: ${invoice.hostedInvoiceUrl}`,
-    ].join("\n")
-  })
 
   try {
     await sendContactEmail({
-      to: parent.email,
-      subject: "Payment reminder from Fusion LCC",
-      message: [
-        greeting,
-        "",
-        payable.length === 1
-          ? "We weren't able to collect a recent payment. You can pay the open invoice below:"
-          : `We weren't able to collect ${payable.length} recent payments. You can pay the open invoices below:`,
-        "",
-        ...lines,
-        "",
-        `Total due: ${totalLabel}`,
-        "",
-        `To update the card we charge each month, sign in at ${getAccountUrl()} and open Subscriptions & Payments.`,
-        "",
-        "If you've already paid, thank you, and please ignore this email. Reply with any questions.",
-        "",
-        "Fusion LCC",
-      ].join("\n"),
+      to: parentEmail,
+      message: paymentReminderMessage({
+        firstName: parent.first_name,
+        invoices: payable.map((invoice) => ({
+          description: invoice.description ?? `Invoice ${invoice.number ?? ""}`.trim(),
+          amount: formatBillingMoney(invoice.amountRemaining, invoice.currency),
+          due: formatDueDate(invoice.dueDate),
+          url: invoice.url,
+        })),
+        total: totalLabel,
+        accountUrl: getAccountUrl(),
+      }),
     })
   } catch (emailError) {
     console.error("Payment reminder email failed", emailError)
     return { ok: false, message: "The reminder email could not be sent. Check the email settings." }
   }
 
+  const parentLabel = [parent.first_name, parent.last_name].filter(Boolean).join(" ") || parentEmail
   await logActivity({
     actorUserId: actor.userId,
     action: "payment_reminder.sent",
     entityType: "parent",
-    entityId: String(parent.parent_id),
-    summary: `Sent a payment reminder to ${[parent.first_name, parent.last_name].filter(Boolean).join(" ") || parent.email} for ${totalLabel}`,
+    entityId: parent.parent_id,
+    summary: `Sent a payment reminder to ${parentLabel} for ${totalLabel}`,
     details: { invoiceIds: payable.map((invoice) => invoice.invoiceId) },
   })
 
-  return { ok: true, message: `Reminder sent to ${parent.email}.` }
+  return { ok: true, message: `Reminder sent to ${parentEmail}.` }
 }

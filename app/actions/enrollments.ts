@@ -10,10 +10,12 @@ import { clearEndedClassBilling } from "@/lib/account/payments"
 import { expireOpenCheckouts, isClosedEnrollment } from "@/lib/account/subscription-state"
 import { getAccountSession, getParentForUser, requireAdminSession, familyPermissionMessages, hasFamilyPermission } from "@/lib/account/auth"
 import { CLASS_PAYMENT_WAIVER_CHEER_STATUSES } from "@/lib/account/parent-enrollments"
-import { formatFamilyContactLines, sendContactEmail } from "@/lib/contact/email"
+import { getParentEmailAddress, sendContactEmail } from "@/lib/contact/email"
+import { enrollmentDecisionMessage, enrollmentRequestMessage } from "@/lib/contact/messages"
 import { BLOCKED_ENROLLMENT_MESSAGE } from "@/lib/enrollments"
 import { formatLocalTime } from "@/lib/local_time"
 import { formatDay } from "@/lib/scheduling"
+import { getAccountUrl } from "@/lib/site_url"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getStripe, getSubscriptionPeriod } from "@/lib/stripe/server"
 
@@ -404,57 +406,13 @@ async function getEnrollmentDecisionContext(
         parent?.last_name,
         "there"
       ),
-      parentEmail: parent?.email?.trim() || null,
+      parentEmail: getParentEmailAddress(parent?.email),
       className:
         classRecord?.class_name?.trim() ||
         (classId ? `Class #${classId}` : "Selected class"),
       scheduleLabel: formatEnrollmentScheduleLabel(classSchedule ?? null),
     },
   }
-}
-
-function buildEnrollmentDecisionMessage({
-  context,
-  status,
-  hasCheerEnrollment,
-}: {
-  context: EnrollmentDecisionContext
-  status: EnrollmentDecisionStatus
-  hasCheerEnrollment: boolean
-}) {
-  const decisionLine =
-    status === "approved"
-      ? `Your enrollment request for ${context.athleteName} has been approved.`
-      : `Your enrollment request for ${context.athleteName} was not approved at this time.`
-  const lines = [
-    `Hello ${context.parentName},`,
-    "",
-    decisionLine,
-    "",
-    `Class: ${context.className}`,
-  ]
-
-  if (context.scheduleLabel) {
-    lines.push(`Schedule: ${context.scheduleLabel}`)
-  }
-
-  lines.push("")
-
-  if (status === "approved") {
-    lines.push(
-      hasCheerEnrollment
-        ? `No payment is required for this class enrollment because ${context.athleteName} already has a cheer enrollment.`
-        : "Please sign in and visit your account dashboard to complete payment setup for this enrollment."
-    )
-  } else {
-    lines.push(
-      "Please contact us if you have questions or would like help finding another class option."
-    )
-  }
-
-  lines.push("", "Thank you,", "Limitless Cheer and Gymnastics")
-
-  return lines.join("\n")
 }
 
 async function sendEnrollmentDecisionEmail({
@@ -473,20 +431,15 @@ async function sendEnrollmentDecisionEmail({
     }
   }
 
-  const subject =
-    status === "approved"
-      ? `LCC Enrollment Approved: ${context.athleteName}`
-      : `LCC Enrollment Denied: ${context.athleteName}`
-
   try {
     await sendContactEmail({
       email: process.env.CONTACT_FROM_EMAIL,
       to: context.parentEmail,
-      subject,
-      message: buildEnrollmentDecisionMessage({
-        context,
-        status,
+      message: enrollmentDecisionMessage({
+        ...context,
+        approved: status === "approved",
         hasCheerEnrollment,
+        accountUrl: getAccountUrl(),
       }),
     })
   } catch (error) {
@@ -652,15 +605,7 @@ async function sendEnrollmentRequestNotification(
     const { context } = contextResult
     await sendContactEmail({
       email: parent?.email,
-      subject: `LCC New Athlete Registration${waitlisted ? " (waitlist)" : ""}: ${context.athleteName}`,
-      message: [
-        ...(waitlisted ? ["This class is full. The request was added to the waitlist.", ""] : []),
-        `Athlete Name: ${context.athleteName}`,
-        `Requested Class: ${context.className}`,
-        `Selected Time: ${context.scheduleLabel ?? "Not selected"}`,
-        "",
-        ...formatFamilyContactLines(parent),
-      ].join("\n"),
+      message: enrollmentRequestMessage(context, parent, waitlisted),
     })
   } catch (error) {
     console.error("Enrollment request notification failed", error)

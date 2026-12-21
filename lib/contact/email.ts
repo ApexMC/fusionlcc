@@ -2,37 +2,19 @@ import "server-only"
 
 import nodemailer from "nodemailer"
 
+import { renderEmail, type EmailMessage } from "./template"
+
 type ContactEmailInput = {
   email?: string | null
-  subject: string
-  message: string
+  message: EmailMessage
   to?: string | string[] | null
   bcc?: string | string[] | null
 }
 
-type FamilyContact = {
-  first_name?: string | null
-  last_name?: string | null
-  phone?: string | null
-  email?: string | null
-  address?: string | null
-  city?: string | null
-  state?: string | null
-  zip_code?: string | null
-}
-
-/** Contact lines for staff notifications, built from the family's saved profile. */
-export function formatFamilyContactLines(parent: FamilyContact | null | undefined) {
-  const location = [parent?.city, [parent?.state, parent?.zip_code].filter(Boolean).join(" ")]
-    .filter(Boolean)
-    .join(", ")
-
-  return [
-    `Parent Name: ${[parent?.first_name, parent?.last_name].filter(Boolean).join(" ") || "Not provided"}`,
-    `Address: ${[parent?.address, location].filter(Boolean).join(", ") || "Not provided"}`,
-    `Phone Number: ${parent?.phone || "Not provided"}`,
-    `Email: ${parent?.email || "Not provided"}`,
-  ]
+/** Parent records represent one mailbox. Do not expand them into recipient lists. */
+export function getParentEmailAddress(value: string | null | undefined) {
+  const email = value?.trim()
+  return email && /^[^\s@<>,;:"()]+@[^\s@<>,;:"()]+$/.test(email) ? email : null
 }
 
 // Empty lists become undefined so the default inbox fallback and the
@@ -57,12 +39,10 @@ const bccBatchSize = 50
  */
 export async function sendBulkFamilyEmail({
   recipients,
-  subject,
   message,
 }: {
   recipients: string[]
-  subject: string
-  message: string
+  message: EmailMessage
 }): Promise<{ sent: number; error: unknown }> {
   let sent = 0
 
@@ -71,7 +51,6 @@ export async function sendBulkFamilyEmail({
       const batch = recipients.slice(index, index + bccBatchSize)
       await sendContactEmail({
         email: process.env.CONTACT_FROM_EMAIL,
-        subject,
         message,
         bcc: batch,
       })
@@ -86,7 +65,6 @@ export async function sendBulkFamilyEmail({
 
 export async function sendContactEmail({
   email,
-  subject,
   message,
   to,
   bcc,
@@ -115,8 +93,7 @@ export async function sendContactEmail({
     from: process.env.CONTACT_FROM_EMAIL,
     to: primaryRecipient,
     bcc: blindCopyRecipients,
-    subject,
-    text: message,
+    ...renderEmail(message),
     replyTo: email?.trim() || process.env.CONTACT_FROM_EMAIL,
   })
 }

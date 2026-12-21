@@ -4,6 +4,7 @@ import { logActivity } from "@/lib/account/activity-log"
 import { getAccountSession, requireAdminSession } from "@/lib/account/auth"
 import { getAudienceOptions, parseFamilyAudience, resolveAudienceEmails } from "@/lib/account/family-audiences"
 import { sendBulkFamilyEmail } from "@/lib/contact/email"
+import { familyAnnouncementMessage } from "@/lib/contact/messages"
 
 type ActionResult = { ok: boolean; message: string; recipientCount?: number }
 
@@ -66,8 +67,7 @@ export async function sendFamilyMessage({
 
   const { sent, error } = await sendBulkFamilyEmail({
     recipients: emails,
-    subject: trimmedSubject,
-    message: `${trimmedBody}\n\nFusion LCC`,
+    message: familyAnnouncementMessage(trimmedSubject, trimmedBody),
   })
 
   if (error) {

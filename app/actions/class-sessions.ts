@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache"
 
 import { parseDateKeyParts } from "@/lib/date_keys"
 import { getAccountSession, requireAdminSession } from "@/lib/account/auth"
-import { sendContactEmail } from "@/lib/contact/email"
+import { getParentEmailAddress, sendContactEmail } from "@/lib/contact/email"
+import { classCancellationMessage } from "@/lib/contact/messages"
 import {
   addMinutesToLocalTime,
   formatLocalTime,
@@ -32,8 +33,13 @@ type CancellationNoticeContext = {
   classSession: ClassSessionRow
   className: string
   schedule: ClassScheduleRow | null
-  athleteNames: string[]
-  parentEmails: string[]
+  recipients: CancellationRecipient[]
+}
+
+type CancellationRecipient = {
+  email: string
+  parentId: string | null
+  athleteNames: Set<string>
 }
 
 type ClassSessionRow = {
@@ -61,21 +67,16 @@ type ClassScheduleRow = {
 
 type ParentRow = {
   parent_id?: string | number | null
-  first_name?: string | null
-  last_name?: string | null
   email?: string | null
 }
 
 type AthleteRow = {
-  athlete_id?: string | number | null
   first_name?: string | null
   last_name?: string | null
   Parents?: ParentRow | ParentRow[] | null
 }
 
 type EnrollmentRow = {
-  enrollment_id: string | number
-  status?: string | null
   Athletes?: AthleteRow | AthleteRow[] | null
 }
 
@@ -143,53 +144,6 @@ function getDisplayName(firstName?: string | null, lastName?: string | null) {
 
 function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Unknown email error."
-}
-
-function buildCancellationMessage({
-  className,
-  session,
-  schedule,
-  athleteNames,
-  makeupSession,
-}: {
-  className: string
-  session: ClassSessionRow
-  schedule: ClassScheduleRow | null
-  athleteNames: string[]
-  makeupSession?: ClassSessionRow
-}) {
-  const lines = [
-    "Hello,",
-    "",
-    "The following Limitless Cheer and Gymnastics class session has been canceled:",
-    "",
-    `Class: ${className}`,
-    `Date: ${formatDate(session.date)}`,
-    `Time: ${formatSessionTime(session, schedule)}`,
-    `Schedule: ${formatScheduleLabel(schedule)}`,
-    "",
-  ]
-
-  if (makeupSession) {
-    lines.push(
-      "A makeup session has been scheduled:",
-      "",
-      `Makeup Class: ${className}`,
-      `Makeup Date: ${formatDate(makeupSession.date)}`,
-      `Makeup Time: ${formatSessionTime(makeupSession, null)}`,
-      ""
-    )
-  }
-
-  lines.push(
-    athleteNames.length
-      ? `Students enrolled: ${athleteNames.join(", ")}`
-      : "Students enrolled: No active enrollments found",
-    "",
-    "Please contact us if you have any questions."
-  )
-
-  return lines.join("\n")
 }
 
 async function getCancellationNoticeContext(
@@ -263,13 +217,10 @@ async function getCancellationNoticeContext(
       .from("Enrollments")
       .select(
         `
-          enrollment_id,
-          status,
           Athletes(
-            athlete_id,
             first_name,
             last_name,
-            Parents(parent_id, first_name, last_name, email)
+            Parents(parent_id, email)
           )
         `
       )
@@ -286,23 +237,29 @@ async function getCancellationNoticeContext(
     enrollments = (enrollmentData ?? []) as EnrollmentRow[]
   }
 
-  const parentEmailByAddress = new Map<string, string>()
-  const athleteNames: string[] = []
+  const recipientsByEmail = new Map<string, CancellationRecipient>()
 
-  enrollments.forEach((enrollment) => {
+  for (const enrollment of enrollments) {
     const athlete = firstRelation(enrollment.Athletes)
     const parent = firstRelation(athlete?.Parents)
+    const email = getParentEmailAddress(parent?.email)
+    if (!email) continue
+
+    const key = email.toLowerCase()
+    const parentId = toId(parent?.parent_id)
+    const recipient = recipientsByEmail.get(key) ?? { email, parentId, athleteNames: new Set<string>() }
+    recipientsByEmail.set(key, recipient)
+
+    // An address shared across parent records gets a notice with schedule details only.
+    if (!parentId || recipient.parentId !== parentId) {
+      recipient.parentId = null
+      recipient.athleteNames.clear()
+      continue
+    }
+
     const athleteName = getDisplayName(athlete?.first_name, athlete?.last_name)
-    const parentEmail = parent?.email?.trim()
-
-    if (athleteName) {
-      athleteNames.push(athleteName)
-    }
-
-    if (parentEmail) {
-      parentEmailByAddress.set(parentEmail.toLowerCase(), parentEmail)
-    }
-  })
+    if (athleteName) recipient.athleteNames.add(athleteName)
+  }
 
   return {
     ok: true,
@@ -310,8 +267,7 @@ async function getCancellationNoticeContext(
       classSession,
       className,
       schedule,
-      athleteNames,
-      parentEmails: Array.from(parentEmailByAddress.values()),
+      recipients: Array.from(recipientsByEmail.values()),
     },
   }
 }
@@ -329,13 +285,7 @@ async function sendCancellationDecisionEmail({
     return contextResult
   }
 
-  const {
-    classSession,
-    className,
-    schedule,
-    athleteNames,
-    parentEmails,
-  } = contextResult.context
+  const { classSession, className, schedule, recipients } = contextResult.context
 
   if (!["canceled", "cancelled"].includes(normalizeStatus(classSession.status))) {
     return {
@@ -345,51 +295,52 @@ async function sendCancellationDecisionEmail({
     }
   }
 
-  if (!parentEmails.length) {
+  if (!recipients.length) {
     return {
       ok: true,
-      message: "No parent email addresses were found.",
+      message: "No usable parent email addresses were found.",
       emailedParentCount: 0,
     }
   }
 
-  const subject = makeupSession
-    ? `LCC Session Canceled / Makeup Scheduled: ${className}`
-    : `LCC Session Canceled: ${className} on ${formatDate(
-        classSession.date
-      )}`
+  const sessionDetails = {
+    className,
+    date: formatDate(classSession.date),
+    time: formatSessionTime(classSession, schedule),
+    schedule: formatScheduleLabel(schedule),
+    makeup: makeupSession ? {
+      date: formatDate(makeupSession.date),
+      time: formatSessionTime(makeupSession, null),
+    } : undefined,
+  }
+  let sent = 0
 
   try {
-    await sendContactEmail({
-      email: process.env.CONTACT_FROM_EMAIL,
-      subject,
-      message: buildCancellationMessage({
-        className,
-        session: classSession,
-        schedule,
-        athleteNames,
-        makeupSession,
-      }),
-      bcc: parentEmails,
-    })
+    for (const { email, athleteNames } of recipients) {
+      await sendContactEmail({
+        to: email,
+        message: classCancellationMessage({ ...sessionDetails, familyAthleteNames: [...athleteNames] }),
+      })
+      sent++
+    }
   } catch (error) {
     return {
       ok: false,
-      message: getErrorMessage(error),
-      emailedParentCount: 0,
+      message: `Sent to ${sent} of ${recipients.length} parent addresses before delivery stopped. ${getErrorMessage(error)}`,
+      emailedParentCount: sent,
     }
   }
 
   return {
     ok: true,
     message: makeupSession
-      ? `Emailed ${parentEmails.length} parent${
-          parentEmails.length === 1 ? "" : "s"
+      ? `Emailed ${sent} parent${
+          sent === 1 ? "" : "s"
         } with cancellation and makeup details.`
-      : `Emailed ${parentEmails.length} parent${
-          parentEmails.length === 1 ? "" : "s"
+      : `Emailed ${sent} parent${
+          sent === 1 ? "" : "s"
         } with cancellation details.`,
-    emailedParentCount: parentEmails.length,
+    emailedParentCount: sent,
   }
 }
 
@@ -486,7 +437,7 @@ async function sendClassSessionCancellationNoticeAction(
   if (!noticeResult.ok) {
     return {
       ...noticeResult,
-      message: `Cancellation email failed to send: ${noticeResult.message}`,
+      message: `Cancellation email delivery stopped. ${noticeResult.message}`,
     }
   }
 
@@ -612,9 +563,9 @@ async function createMakeupClassSessionAction({
   if (!noticeResult.ok) {
     return {
       ok: true,
-      message: `Makeup session created, but the parent email failed to send: ${noticeResult.message}`,
+      message: `Makeup session created. ${noticeResult.message}`,
       sessionId: String(makeupSession.session_id),
-      emailedParentCount: 0,
+      emailedParentCount: noticeResult.emailedParentCount,
       warning: noticeResult.message,
     }
   }

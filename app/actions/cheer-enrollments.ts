@@ -11,7 +11,8 @@ import {
 import { clearEndedCheerBilling, getCombinedSubscriptionStatus } from "@/lib/account/cheer-payments"
 import { endClassPaymentWaiver } from "@/lib/account/payments"
 import { expireOpenCheckouts, isClosedEnrollment } from "@/lib/account/subscription-state"
-import { formatFamilyContactLines, sendContactEmail } from "@/lib/contact/email"
+import { getParentEmailAddress, sendContactEmail } from "@/lib/contact/email"
+import { cheerApprovalMessage, cheerTryoutMessage } from "@/lib/contact/messages"
 import { BLOCKED_ENROLLMENT_MESSAGE } from "@/lib/enrollments"
 import { getStripe, getSubscriptionPeriod } from "@/lib/stripe/server"
 import { createAdminClient } from "@/lib/supabase/admin"
@@ -283,7 +284,7 @@ async function getCheerEnrollmentDecisionContext(
     athleteId
       ? supabase
           .from("Athletes")
-          .select("first_name,last_name,parent_id")
+          .select("first_name,last_name,parent_id,user_id")
           .eq("athlete_id", athleteId)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
@@ -314,7 +315,7 @@ async function getCheerEnrollmentDecisionContext(
   const parentResult = parentId
     ? await supabase
         .from("Parents")
-        .select("first_name,last_name,email")
+        .select("first_name,last_name,email,user_id")
         .eq("parent_id", parentId)
         .maybeSingle()
     : { data: null, error: null }
@@ -326,46 +327,33 @@ async function getCheerEnrollmentDecisionContext(
     }
   }
 
+  const athlete = athleteResult.data
+  const parent = parentResult.data
+  const parentOwnsAthlete = Boolean(athlete && parent && (
+    String(athlete.parent_id ?? "") === parentId ||
+    (athlete.user_id && athlete.user_id === parent.user_id)
+  ))
+
   return {
     ok: true,
     context: {
       previousStatus: enrollment.status?.trim().toLowerCase() || "unknown",
       athleteName: getDisplayName(
-        athleteResult.data?.first_name,
-        athleteResult.data?.last_name,
+        athlete?.first_name,
+        athlete?.last_name,
         athleteId ? `Athlete #${athleteId}` : "Your athlete"
       ),
       parentName: getDisplayName(
-        parentResult.data?.first_name,
-        parentResult.data?.last_name,
+        parent?.first_name,
+        parent?.last_name,
         "there"
       ),
-      parentEmail: parentResult.data?.email?.trim() || null,
+      parentEmail: parentOwnsAthlete ? getParentEmailAddress(parent?.email) : null,
       teamName:
         teamResult.data?.team_name?.trim() ||
         (teamId ? `Team #${teamId}` : "their cheer team"),
     },
   }
-}
-
-function buildCheerApprovalMessage(context: CheerEnrollmentDecisionContext) {
-  return [
-    `Hello ${context.parentName},`,
-    "",
-    `Congratulations! ${context.athleteName} made ${context.teamName}!`,
-    "",
-    `Team: ${context.teamName}`,
-    "",
-    "Please sign in and visit your account dashboard to review and sign the cheer contract:",
-    getAccountUrl(),
-    "",
-    "After signing the contract, follow the payment instructions on your dashboard to process payment for this enrollment.",
-    "",
-    "We are excited to welcome you to the team!",
-    "",
-    "Thank you,",
-    "Limitless Cheer and Gymnastics",
-  ].join("\n")
 }
 
 async function sendCheerApprovalEmail(
@@ -374,7 +362,7 @@ async function sendCheerApprovalEmail(
   if (!context.parentEmail) {
     return {
       ok: false,
-      message: "No parent email address was found, so no email was sent.",
+      message: "No email address could be verified for this athlete’s parent.",
     }
   }
 
@@ -382,8 +370,7 @@ async function sendCheerApprovalEmail(
     await sendContactEmail({
       email: process.env.CONTACT_FROM_EMAIL,
       to: context.parentEmail,
-      subject: `Congratulations! ${context.athleteName} Made ${context.teamName}`,
-      message: buildCheerApprovalMessage(context),
+      message: cheerApprovalMessage({ ...context, accountUrl: getAccountUrl() }),
     })
   } catch (error) {
     return {
@@ -591,13 +578,7 @@ async function sendCheerTryoutNotification({
 
     await sendContactEmail({
       email: parent?.email,
-      subject: `LCC Competitive Cheer Tryout Request: ${athleteName}`,
-      message: [
-        `Athlete Name: ${athleteName}`,
-        `Requested Team: ${team?.team_name ?? `Cheer team #${teamId}`}`,
-        "",
-        ...formatFamilyContactLines(parent),
-      ].join("\n"),
+      message: cheerTryoutMessage(athleteName, team?.team_name ?? `Cheer team #${teamId}`, parent),
     })
   } catch (error) {
     console.error("Cheer tryout notification failed", error)

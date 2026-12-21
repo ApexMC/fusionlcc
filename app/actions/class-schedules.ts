@@ -7,6 +7,7 @@ import { isMissingColumnError } from "@/lib/account/schema-errors"
 import { getAccountSession, requireAdminSession } from "@/lib/account/auth"
 import { getClassFamilyEmails } from "@/lib/account/family-audiences"
 import { sendBulkFamilyEmail } from "@/lib/contact/email"
+import { scheduleSeasonMessage } from "@/lib/contact/messages"
 import { normalizeLocalTime } from "@/lib/local_time"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getAccountUrl } from "@/lib/site_url"
@@ -73,21 +74,6 @@ function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Unknown email error."
 }
 
-function buildScheduleSeasonChangeMessage(seasonName: string | null) {
-  return [
-    "Hello,",
-    "",
-    `The ${formatSeason(
-      seasonName
-    )} class schedule is now active for Limitless Cheer and Gymnastics.`,
-    "",
-    "Please sign in to your parent account and update each athlete's enrollment schedule for the new season.",
-    `Account dashboard: ${getAccountUrl()}`,
-    "",
-    "Please contact us if you have any questions.",
-  ].join("\n")
-}
-
 function revalidateClassSchedulePaths() {
   revalidatePath("/account")
   revalidatePath("/classes")
@@ -143,10 +129,7 @@ async function sendScheduleSeasonChangeNotice(
   const total = parentEmails.length
   const { sent, error } = await sendBulkFamilyEmail({
     recipients: parentEmails,
-    subject: `LCC Schedule Season Changed: ${formatSeason(
-      seasonName
-    )} now active`,
-    message: buildScheduleSeasonChangeMessage(seasonName),
+    message: scheduleSeasonMessage(formatSeason(seasonName), getAccountUrl()),
   })
 
   if (error) {

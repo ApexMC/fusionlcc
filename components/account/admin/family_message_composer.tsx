@@ -75,6 +75,7 @@ export function FamilyMessageComposer({ audiences }: { audiences: AudienceOption
         </CardTitle>
         <p className="text-sm text-muted-foreground">
           Families are blind-copied, so they don&apos;t see each other&apos;s addresses. The gym inbox gets a copy.
+          Keep group messages general and share athlete details with their family individually.
         </p>
       </CardHeader>
       <CardContent>

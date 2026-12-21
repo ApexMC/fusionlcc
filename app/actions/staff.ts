@@ -6,6 +6,7 @@ import { logActivity } from "@/lib/account/activity-log"
 import { getAccountSession, requireAdminSession } from "@/lib/account/auth"
 import { fetchAllRows } from "@/lib/account/pagination"
 import { sendContactEmail } from "@/lib/contact/email"
+import { staffInviteMessage } from "@/lib/contact/messages"
 import { getConfiguredSiteUrl } from "@/lib/site_url"
 import { createAdminClient } from "@/lib/supabase/admin"
 
@@ -163,19 +164,7 @@ async function sendStaffInviteEmail(email: string, firstName: string, link: stri
   try {
     await sendContactEmail({
       to: email,
-      subject: reminder ? "Your Fusion LCC staff invite" : "You're invited to the Fusion LCC staff portal",
-      message: [
-        `Hi ${firstName || "there"},`,
-        "",
-        reminder
-          ? "Here is a new link to set up your Fusion LCC staff account."
-          : "You have been added as a coach on the Fusion LCC staff portal.",
-        "Open this link to choose a password and sign in. It works once and expires soon.",
-        "",
-        link,
-        "",
-        "If you were not expecting this email, you can ignore it.",
-      ].join("\n"),
+      message: staffInviteMessage(firstName, link, reminder),
     })
     return true
   } catch (error) {
