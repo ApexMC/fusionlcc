@@ -8,15 +8,17 @@
  * In a list of `festive-card-stacked` cards, only the first one has snow.
  */
 
+/* How deep the snow on the cards is. Set on the page (snow-buildup.tsx), so every
+ * card's ::before inherits it. */
 @property --snow-depth {
   syntax: "<number>";
-  inherits: false;
+  inherits: true;
   initial-value: 1;
 }
 
 /* Where the snow plow has cleared a card, snow above this line is gone: 17px is
  * down to the packed layer at the card's edge, 0 is untouched. Inherited so the
- * plow can animate it on the card for the card's ::before. */
+ * plow can set it on the card for the card's ::before. */
 @property --plow-floor {
   syntax: "<length>";
   inherits: true;
@@ -25,6 +27,8 @@
 
 .limitmas {
   color-scheme: dark;
+  /* Where the snow starts; snow-buildup.tsx deepens it from here. */
+  --snow-depth: 0.55;
 }
 
 /* In a layer so a card's own position and sizing utilities still win. */
@@ -119,7 +123,6 @@
     linear-gradient(#000, #000) 50% 0 / calc(100% - 56px) 100% no-repeat border-box,
     linear-gradient(#000, #000) 0 100% / 100% calc(100% - 30px) no-repeat border-box;
   mask-composite: intersect, add, add, add, add;
-  animation: limitmas-snow-collects 75s steps(40) both;
 }
 
 .limitmas :is(.festive-card, [data-slot="card"])::after {
@@ -175,7 +178,6 @@
   border-image-source: url("/images/limitmas/lights-row-bare.svg");
   background: none;
   mask: none;
-  animation: none;
 }
 
 /* Keep content clear of the bulbs, which reach about 13px into a card and glow a
@@ -265,15 +267,6 @@
   }
 }
 
-@keyframes limitmas-snow-collects {
-  from {
-    --snow-depth: 0.55;
-  }
-  to {
-    --snow-depth: 1;
-  }
-}
-
 @keyframes limitmas-twinkle {
   0%,
   25% {
@@ -285,7 +278,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .limitmas :is(.festive-card, [data-slot="card"])::before,
+  .limitmas {
+    --snow-depth: 1;
+  }
+
   .limitmas :is(.festive-card, [data-slot="card"])::after {
     animation: none;
   }

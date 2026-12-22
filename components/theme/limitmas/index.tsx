@@ -9,6 +9,7 @@ import {
   isLimitmasSeason,
   LIMITMAS_THEME,
 } from "@/lib/limitmas"
+import { SnowBuildup } from "./snow-buildup"
 import { useLimitmasSeason } from "./use-limitmas-season"
 
 const Snowfall = dynamic(() => import("./snowfall"), { ssr: false })
@@ -30,6 +31,7 @@ export function Limitmas() {
 
   return (
     <>
+      <SnowBuildup />
       <Snowfall />
       <SnowPlow />
     </>

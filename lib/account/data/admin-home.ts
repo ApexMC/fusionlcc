@@ -216,7 +216,29 @@ export async function getAdminHomeData(todayDateKey: string): Promise<AdminHomeD
   const pastSessionIds = classSessionRows
     .filter((row) => (getDateKey(row.date) ?? "") <= todayDateKey)
     .map((row) => String(row.session_id))
-  const attendanceRows = await fetchClassSessionAttendanceRows(undefined, { sessionIds: pastSessionIds })
+  const cheerSessions = buildCheerSessionRows({
+    sessionRows: cheerSessionRows,
+    schedules: cheerSchedules,
+    teamNameById,
+  })
+  const todayCheer = cheerSessions.filter((session) => getDateKey(session.sessionDate) === todayDateKey)
+  // Each profile is its own Auth request, so read only the coaches shown here:
+  // those on today's sessions and anyone clocked in.
+  const coachIds = [
+    ...classSessionRows
+      .filter((row) => getDateKey(row.date) === todayDateKey)
+      .map((row) => `class:${toId(row.schedule_id)}`),
+    ...todayCheer.map((session) => `cheer:${session.scheduleId}`),
+  ]
+    .flatMap((scheduleKey) => coachAssignments.bySchedule.get(scheduleKey) ?? [])
+    .concat((openEntries ?? []).flatMap((entry) => (entry.coach_user_id ? [entry.coach_user_id] : [])))
+
+  const [attendanceRows, cheerAttendance, profiles] = await Promise.all([
+    fetchClassSessionAttendanceRows(undefined, { sessionIds: pastSessionIds }),
+    fetchCheerAttendanceSessionIds(todayCheer.map((session) => session.sessionId)),
+    fetchCoachProfiles(coachIds),
+  ])
+
   const classSessions = buildClassSessionRows({
     sessionRows: classSessionRows,
     schedules: classSchedules,
@@ -224,15 +246,7 @@ export async function getAdminHomeData(todayDateKey: string): Promise<AdminHomeD
     enrollments,
     attendanceRows,
   })
-  const cheerSessions = buildCheerSessionRows({
-    sessionRows: cheerSessionRows,
-    schedules: cheerSchedules,
-    teamNameById,
-  })
-
   const todayClass = classSessions.filter((session) => getDateKey(session.sessionDate) === todayDateKey)
-  const todayCheer = cheerSessions.filter((session) => getDateKey(session.sessionDate) === todayDateKey)
-  const cheerAttendance = await fetchCheerAttendanceSessionIds(todayCheer.map((session) => session.sessionId))
   const recordedByCheerSession = new Map<string, number>()
   for (const row of cheerAttendance) {
     const key = String(row.session_id)
@@ -244,11 +258,6 @@ export async function getAdminHomeData(todayDateKey: string): Promise<AdminHomeD
     cheerRosterByTeam.set(enrollment.teamId, (cheerRosterByTeam.get(enrollment.teamId) ?? 0) + 1)
   }
 
-  const coachIds = Array.from(new Set([
-    ...Array.from(coachAssignments.bySchedule.values()).flat(),
-    ...(openEntries ?? []).flatMap((entry) => (entry.coach_user_id ? [entry.coach_user_id] : [])),
-  ]))
-  const profiles = await fetchCoachProfiles(coachIds)
   const coachNamesFor = (program: "class" | "cheer", scheduleId: string | null) =>
     scheduleId
       ? (coachAssignments.bySchedule.get(`${program}:${scheduleId}`) ?? []).map(

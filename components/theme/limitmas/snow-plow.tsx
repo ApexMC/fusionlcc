@@ -16,6 +16,8 @@ const FIRST_PLOW_MS: Range = [6_000, 12_000]
 const BETWEEN_PLOWS_MS: Range = [25_000, 45_000]
 const RETRY_MS: Range = [5_000, 5_000]
 const REGROW_MS = 30_000
+// Half a pixel of snow at a time.
+const REGROW_STEPS = 34
 
 // The drawing faces right: 50x32, wheels resting on y=31, blade front at x=49.
 const PLOW_WIDTH = 50
@@ -104,7 +106,7 @@ function movesWithPage(card: HTMLElement) {
 }
 
 // A snowy card that is on screen, wide enough to drive along, and not covered.
-function pickCard(skip: Map<HTMLElement, Animation>, previous: Element | null) {
+function pickCard(skip: Map<HTMLElement, number>, previous: Element | null) {
   const cards = document.querySelectorAll<HTMLElement>(CARD_SELECTOR)
   const candidates = Array.from(cards).filter((card) => {
     if (skip.has(card)) return false
@@ -518,7 +520,8 @@ function runPlow(
 
 // One plow at a time, on a different card each time where there is a choice.
 function startPlows(parts: Parts) {
-  const regrowing = new Map<HTMLElement, Animation>()
+  // Cards whose snow is building back up, with the timer doing it.
+  const regrowing = new Map<HTMLElement, number>()
   let previousCard: Element | null = null
   let stopPlow: (() => void) | null = null
   let timer = 0
@@ -539,18 +542,23 @@ function startPlows(parts: Parts) {
     })
   }
 
-  // Fresh snow builds up again on the cleared stretch.
+  // Fresh snow builds up again on the cleared stretch. On a timer because an
+  // animation would restyle and repaint the card on every frame.
   function regrow(card: HTMLElement) {
-    const animation = card.animate(
-      [{ "--plow-floor": `${CLEARED_FLOOR}px` }, { "--plow-floor": "0px" }],
-      { duration: REGROW_MS, fill: "forwards" }
-    )
-    regrowing.set(card, animation)
-    animation.onfinish = () => {
+    let step = 0
+    const interval = window.setInterval(() => {
+      step += 1
+      if (step < REGROW_STEPS) {
+        const floor = CLEARED_FLOOR * (1 - step / REGROW_STEPS)
+        card.style.setProperty("--plow-floor", `${floor.toFixed(1)}px`)
+        return
+      }
+
+      window.clearInterval(interval)
       clearCard(card)
-      animation.cancel()
       regrowing.delete(card)
-    }
+    }, REGROW_MS / REGROW_STEPS)
+    regrowing.set(card, interval)
   }
 
   schedule(FIRST_PLOW_MS)
@@ -558,8 +566,8 @@ function startPlows(parts: Parts) {
   return () => {
     window.clearTimeout(timer)
     stopPlow?.()
-    regrowing.forEach((animation, card) => {
-      animation.cancel()
+    regrowing.forEach((interval, card) => {
+      window.clearInterval(interval)
       clearCard(card)
     })
     regrowing.clear()
