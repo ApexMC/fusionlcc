@@ -9,11 +9,12 @@ import { Button } from "@/components/ui/button"
 import { useToast } from "@/components/ui/toast"
 import { updateClassSessionAttendanceBatch } from "@/app/actions/class-attendance"
 import type { ClassSessionAttendanceStatus, ClassSessionDisplayRecord, ClassSessionExpectedAthlete } from "@/lib/account/types"
-import { Save, UserPlus, X } from "lucide-react"
+import { CheckCheck, Save, UserPlus, X } from "lucide-react"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { attendanceLabels, normalizeAttendanceStatus } from "@/lib/account/attendance"
 import { formatSessionDate as formatDate } from "@/lib/account/session_presentation"
-import { type AttendanceDraft, attendanceOptions, formatDateTime, getSessionTime, getAttendanceVariant, getAttendanceKey, getInitialDraft, buildDrafts } from "./helpers"
+import { type AttendanceDraft, attendanceOptions, formatDateTime, getSessionTime, getAttendanceVariant, getAttendanceKey, getInitialDraft } from "./helpers"
+import type { AttendanceWork, UpdateAttendanceWork } from "./attendance_work"
 
 function ReportedAbsenceBadge({ athlete }: { athlete: ClassSessionExpectedAthlete }) {
   if (!athlete.reportedAbsence) return null
@@ -30,19 +31,20 @@ export function AttendanceReviewTable({
   saveAttendance,
   disabledReason,
   program,
+  work,
+  onWorkChange,
+  onDiscard,
 }: {
   session: ClassSessionDisplayRecord
   saveAttendance: typeof updateClassSessionAttendanceBatch
   disabledReason?: string
   program: "class" | "cheer"
+  work: AttendanceWork
+  onWorkChange: UpdateAttendanceWork
+  onDiscard: () => void
 }) {
-  const [drafts, setDrafts] = React.useState(() =>
-    buildDrafts(session.expectedAthletes)
-  )
-  const [selectedMakeupEnrollmentIds, setSelectedMakeupEnrollmentIds] =
-    React.useState<string[]>([])
+  const { drafts, makeupEnrollmentIds: selectedMakeupEnrollmentIds, dirty, saving } = work
   const [makeupEnrollmentId, setMakeupEnrollmentId] = React.useState("")
-  const [saving, setSaving] = React.useState(false)
   const router = useRouter()
   const { toast } = useToast()
   const makeupAthleteByEnrollmentId = React.useMemo(
@@ -82,18 +84,37 @@ export function AttendanceReviewTable({
   }
 
   function updateDraft(
-    enrollmentId: string,
+    athlete: ClassSessionExpectedAthlete,
     patch: Partial<AttendanceDraft>
   ) {
-    setDrafts((current) => ({
+    const key = getAttendanceKey(athlete)
+
+    onWorkChange((current) => ({
       ...current,
-      [enrollmentId]: {
-        attendanceStatus: current[enrollmentId]?.attendanceStatus ?? "",
-        notes: current[enrollmentId]?.notes ?? "",
-        reviewedAt: current[enrollmentId]?.reviewedAt ?? null,
-        ...patch,
+      dirty: true,
+      drafts: {
+        ...current.drafts,
+        [key]: { ...(current.drafts[key] ?? getInitialDraft(athlete)), ...patch },
       },
     }))
+  }
+
+  /** Leaves anyone already marked alone, including parent-reported absences. */
+  function markRestPresent() {
+    onWorkChange((current) => {
+      const drafts = { ...current.drafts }
+
+      attendanceAthletes.forEach((athlete) => {
+        const key = getAttendanceKey(athlete)
+        const draft = drafts[key] ?? getInitialDraft(athlete)
+
+        if (!draft.attendanceStatus) {
+          drafts[key] = { ...draft, attendanceStatus: "present" }
+        }
+      })
+
+      return { ...current, dirty: true, drafts }
+    })
   }
 
   function addMakeupAthlete() {
@@ -103,39 +124,41 @@ export function AttendanceReviewTable({
       return
     }
 
-    setSelectedMakeupEnrollmentIds((current) =>
-      current.includes(athlete.enrollmentId)
-        ? current
-        : [...current, athlete.enrollmentId]
-    )
-    setDrafts((current) => ({
-      ...current,
-      [athlete.enrollmentId]: {
-        attendanceStatus:
-          current[athlete.enrollmentId]?.attendanceStatus || "present",
-        notes:
-          current[athlete.enrollmentId]?.notes ??
-          athlete.attendanceNotes ??
-          "",
-        reviewedAt:
-          current[athlete.enrollmentId]?.reviewedAt ??
-          athlete.attendanceReviewedAt,
-      },
-    }))
+    const key = getAttendanceKey(athlete)
+
+    onWorkChange((current) => {
+      const draft = current.drafts[key] ?? getInitialDraft(athlete)
+
+      return {
+        ...current,
+        dirty: true,
+        makeupEnrollmentIds: current.makeupEnrollmentIds.includes(athlete.enrollmentId)
+          ? current.makeupEnrollmentIds
+          : [...current.makeupEnrollmentIds, athlete.enrollmentId],
+        drafts: {
+          ...current.drafts,
+          [key]: { ...draft, attendanceStatus: draft.attendanceStatus || "present" },
+        },
+      }
+    })
     setMakeupEnrollmentId("")
   }
 
-  function removeSelectedMakeupAthlete(enrollmentId: string) {
-    setSelectedMakeupEnrollmentIds((current) =>
-      current.filter(
-        (currentEnrollmentId) => currentEnrollmentId !== enrollmentId
+  function removeSelectedMakeupAthlete(athlete: ClassSessionExpectedAthlete) {
+    onWorkChange((current) => {
+      const drafts = { ...current.drafts }
+      delete drafts[getAttendanceKey(athlete)]
+      const makeupEnrollmentIds = current.makeupEnrollmentIds.filter(
+        (enrollmentId) => enrollmentId !== athlete.enrollmentId
       )
-    )
-    setDrafts((current) => {
-      const nextDrafts = { ...current }
-      delete nextDrafts[enrollmentId]
 
-      return nextDrafts
+      return {
+        ...current,
+        // Undoing the only change leaves nothing to save.
+        dirty: makeupEnrollmentIds.length > 0 || Object.keys(drafts).length > 0,
+        drafts,
+        makeupEnrollmentIds,
+      }
     })
   }
 
@@ -161,7 +184,7 @@ export function AttendanceReviewTable({
       return
     }
 
-    setSaving(true)
+    onWorkChange((current) => ({ ...current, saving: true }))
 
     try {
       const result = await saveAttendance({
@@ -189,20 +212,17 @@ export function AttendanceReviewTable({
       }
 
       const reviewedAt = result.reviewedAt ?? new Date().toISOString()
-      setDrafts((current) =>
-        attendanceAthletes.reduce<Record<string, AttendanceDraft>>(
-          (nextDrafts, athlete) => ({
-            ...nextDrafts,
-            [getAttendanceKey(athlete)]: {
-              attendanceStatus:
-                current[getAttendanceKey(athlete)]?.attendanceStatus ?? "",
-              notes: current[getAttendanceKey(athlete)]?.notes ?? "",
-              reviewedAt,
-            },
-          }),
-          current
-        )
-      )
+      // Keep showing what was saved until the refreshed page arrives.
+      onWorkChange((current) => ({
+        ...current,
+        dirty: false,
+        drafts: Object.fromEntries(
+          attendanceAthletes.map((athlete) => [
+            getAttendanceKey(athlete),
+            { ...getDraft(athlete), reviewedAt },
+          ])
+        ),
+      }))
       toast({
         title: "Attendance saved",
         description: result.message,
@@ -217,7 +237,7 @@ export function AttendanceReviewTable({
         variant: "error",
       })
     } finally {
-      setSaving(false)
+      onWorkChange((current) => ({ ...current, saving: false }))
     }
   }
 
@@ -233,9 +253,33 @@ export function AttendanceReviewTable({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+          {dirty ? <Badge variant="warning">Not saved yet</Badge> : null}
           <Badge variant="outline">
             {attendanceSummary.reviewed} / {attendanceSummary.total} ready
           </Badge>
+          {dirty ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={saving}
+              onClick={onDiscard}
+            >
+              Discard changes
+            </Button>
+          ) : null}
+          {!disabledReason && attendanceSummary.reviewed < attendanceSummary.total ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={saving}
+              onClick={markRestPresent}
+            >
+              <CheckCheck />
+              {attendanceSummary.reviewed ? "Mark rest present" : "Mark all present"}
+            </Button>
+          ) : null}
           <Button
             type="button"
             size="sm"
@@ -326,7 +370,7 @@ export function AttendanceReviewTable({
                         size="icon-xs"
                         variant="ghost"
                         onClick={() =>
-                          removeSelectedMakeupAthlete(athlete.enrollmentId)
+                          removeSelectedMakeupAthlete(athlete)
                         }
                         aria-label={`Remove ${athlete.athleteName}`}
                       >
@@ -354,7 +398,7 @@ export function AttendanceReviewTable({
                     aria-label={`Attendance for ${athlete.athleteName}`}
                     value={draft.attendanceStatus}
                     onValueChange={(value) =>
-                      updateDraft(getAttendanceKey(athlete), {
+                      updateDraft(athlete, {
                         attendanceStatus: value as ClassSessionAttendanceStatus,
                       })
                     }
@@ -370,7 +414,7 @@ export function AttendanceReviewTable({
                     maxLength={program === "cheer" ? 2000 : undefined}
                     value={draft.notes}
                     onChange={(event) =>
-                      updateDraft(getAttendanceKey(athlete), {
+                      updateDraft(athlete, {
                         notes: event.target.value,
                       })
                     }
@@ -426,9 +470,7 @@ export function AttendanceReviewTable({
                             size="icon-xs"
                             variant="ghost"
                             onClick={() =>
-                              removeSelectedMakeupAthlete(
-                                athlete.enrollmentId
-                              )
+                              removeSelectedMakeupAthlete(athlete)
                             }
                             aria-label={`Remove ${athlete.athleteName}`}
                           >
@@ -460,7 +502,7 @@ export function AttendanceReviewTable({
                           aria-label={`Attendance for ${athlete.athleteName}`}
                           value={draft.attendanceStatus}
                           onValueChange={(value) =>
-                            updateDraft(getAttendanceKey(athlete), {
+                            updateDraft(athlete, {
                               attendanceStatus:
                                 value as ClassSessionAttendanceStatus,
                             })
@@ -490,7 +532,7 @@ export function AttendanceReviewTable({
                         maxLength={program === "cheer" ? 2000 : undefined}
                         value={draft.notes}
                         onChange={(event) =>
-                          updateDraft(getAttendanceKey(athlete), {
+                          updateDraft(athlete, {
                             notes: event.target.value,
                           })
                         }

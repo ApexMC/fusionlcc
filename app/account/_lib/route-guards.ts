@@ -3,12 +3,13 @@ import "server-only"
 import { redirect } from "next/navigation"
 
 import { getAccountSession } from "@/lib/account/auth"
+import { redirectToLogin } from "@/lib/login-redirect"
 
 export async function requireParentAccountSession() {
   const session = await getAccountSession()
 
   if (!session) {
-    redirect("/login")
+    return redirectToLogin()
   }
 
   if (!session.isParent) {
@@ -22,7 +23,7 @@ export async function requireAdminOwnerAccountSession() {
   const session = await getAccountSession()
 
   if (!session) {
-    redirect("/login")
+    return redirectToLogin()
   }
 
   if (!session.isAdmin && !session.isOwner) {
@@ -36,7 +37,7 @@ export async function requireCoachAccountSession() {
   const session = await getAccountSession()
 
   if (!session) {
-    redirect("/login")
+    return redirectToLogin()
   }
 
   if (!session.isCoach) {
@@ -50,7 +51,7 @@ export async function requireStaffAccountSession() {
   const session = await getAccountSession()
 
   if (!session) {
-    redirect("/login")
+    return redirectToLogin()
   }
 
   if (!session.isOwner && !session.isAdmin && !session.isCoach) {

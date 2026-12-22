@@ -76,6 +76,15 @@ function buildWeeklyRows(schedules: PublicClassSchedule[]) {
   )
 }
 
+function getScheduleDays(schedules: PublicClassSchedule[]) {
+  return days
+    .map((day) => ({
+      ...day,
+      schedules: schedules.filter((schedule) => schedule.dayOfWeek === day.value),
+    }))
+    .filter((day) => day.schedules.length)
+}
+
 export default async function ClassSchedule({
   params,
 }: {
@@ -98,7 +107,7 @@ export default async function ClassSchedule({
           Back to classes
         </Link>
       </Button>
-      <main className="flex min-h-[50vh] w-full flex-1 flex-col items-center justify-center bg-zinc-100 px-8 py-4 dark:bg-zinc-900 md:px-16">
+      <main className="flex min-h-[50vh] w-full flex-1 flex-col items-center justify-center bg-zinc-100 px-4 py-4 dark:bg-zinc-900 sm:px-8 md:px-16">
         <h1 className="mx-auto text-center text-4xl font-bold text-zinc-800 dark:text-zinc-200">
           {classData.classRecord.className}
           <br />
@@ -126,29 +135,48 @@ export default async function ClassSchedule({
                 Current
               </span>
             </div>
+            {/* Seven columns don't fit a phone, so list the days with classes. */}
             {classData.schedules.length ? (
-              <Table className="mx-auto w-full max-w-4xl px-4">
-                <TableHeader>
-                  <TableRow>
-                    {days.map((day) => (
-                      <TableHead key={day.value} className="text-center">
-                        {day.label}
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {weeklyRows.map((row, rowIndex) => (
-                    <TableRow key={rowIndex} className="text-center">
-                      {row.map((time, columnIndex) => (
-                        <TableCell key={`${rowIndex}-${columnIndex}`}>
-                          {time}
-                        </TableCell>
+              <dl className="divide-y divide-zinc-200 md:hidden dark:divide-zinc-800">
+                {getScheduleDays(classData.schedules).map((day) => (
+                  <div key={day.value} className="flex items-baseline gap-4 py-3">
+                    <dt className="w-24 shrink-0 font-semibold text-zinc-900 dark:text-zinc-100">
+                      {day.label}
+                    </dt>
+                    <dd className="min-w-0 space-y-1 text-zinc-700 dark:text-zinc-300">
+                      {day.schedules.map((schedule) => (
+                        <p key={schedule.scheduleId}>{schedule.timeLabel}</p>
+                      ))}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null}
+            {classData.schedules.length ? (
+              <div className="hidden md:block">
+                <Table className="mx-auto w-full max-w-4xl px-4">
+                  <TableHeader>
+                    <TableRow>
+                      {days.map((day) => (
+                        <TableHead key={day.value} className="text-center">
+                          {day.label}
+                        </TableHead>
                       ))}
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {weeklyRows.map((row, rowIndex) => (
+                      <TableRow key={rowIndex} className="text-center">
+                        {row.map((time, columnIndex) => (
+                          <TableCell key={`${rowIndex}-${columnIndex}`}>
+                            {time}
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             ) : (
               <div className="rounded-lg border border-dashed p-6 text-center text-sm text-zinc-600 dark:text-zinc-400">
                 No active times are available for this class right now.
@@ -159,7 +187,7 @@ export default async function ClassSchedule({
         {classData.schedules.length ? (
           <Link
             href={`/classes/${className}/register`}
-            className="inline-block font-semibold text-md px-3 py-1.5 bg-purple-500 text-white rounded-md hover:bg-purple-600 focus:outline-none focus:ring-2 focus:ring-purple-300 mb-4">
+            className="inline-flex min-h-11 items-center font-semibold text-md px-5 bg-purple-500 text-white rounded-md hover:bg-purple-600 focus:outline-none focus:ring-2 focus:ring-purple-300 mb-4">
             Register
           </Link>
         ) : null}

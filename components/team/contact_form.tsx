@@ -65,9 +65,10 @@ export default function ContactForm() {
             <input
             id="contact-name"
             name="name"
+            autoComplete="name"
             maxLength={120}
             required
-            className="mt-2 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:ring-2 focus:ring-purple-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-50"
+            className="mt-2 min-h-11 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-base sm:text-sm text-zinc-900 outline-none focus:ring-2 focus:ring-purple-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-50"
             />
         </div>
 
@@ -79,8 +80,9 @@ export default function ContactForm() {
             id="contact-email"
             name="email"
             type="email"
+            autoComplete="email"
             required
-            className="mt-2 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:ring-2 focus:ring-purple-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-50"
+            className="mt-2 min-h-11 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-base sm:text-sm text-zinc-900 outline-none focus:ring-2 focus:ring-purple-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-50"
             />
         </div>
         </div>
@@ -94,7 +96,7 @@ export default function ContactForm() {
             name="subject"
             maxLength={150}
             required
-            className="mt-2 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:ring-2 focus:ring-purple-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-50"
+            className="mt-2 min-h-11 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-base sm:text-sm text-zinc-900 outline-none focus:ring-2 focus:ring-purple-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-50"
         />
         </div>
 
@@ -108,7 +110,7 @@ export default function ContactForm() {
             maxLength={5000}
             required
             rows={6}
-            className="mt-2 w-full resize-none rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:ring-2 focus:ring-purple-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-50"
+            className="mt-2 w-full resize-none rounded-lg border border-zinc-200 bg-white px-3 py-2 text-base sm:text-sm text-zinc-900 outline-none focus:ring-2 focus:ring-purple-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-50"
         />
         </div>
 
@@ -120,13 +122,14 @@ export default function ContactForm() {
         <button
           type="submit"
           disabled={status === "sending"}
-          className="inline-flex items-center justify-center rounded-lg bg-purple-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-purple-600 disabled:opacity-60 dark:text-white dark:hover:bg-purple-700"
+          className="inline-flex min-h-11 items-center justify-center rounded-lg bg-purple-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-purple-600 disabled:opacity-60 dark:text-white dark:hover:bg-purple-700"
           >
           {status === "sending" ? "Sending..." : "Send message"}
         </button>
 
         {message ? (
         <p
+            role={status === "error" ? "alert" : "status"}
             className={`text-sm ${
             status === "success"
                 ? "text-emerald-600 dark:text-emerald-400"

@@ -18,7 +18,7 @@ function FigureSkeleton() {
 /** `RevenueSection` while Stripe answers. Copy that never changes stays real. */
 export function RevenueSectionSkeleton() {
   return (
-    <section id="revenue" className="w-full scroll-mt-24 space-y-4" aria-labelledby="revenue-title" aria-busy="true">
+    <section id="revenue" className="w-full scroll-mt-36 space-y-4" aria-labelledby="revenue-title" aria-busy="true">
       <div>
         <h2 id="revenue-title" className="text-xl font-semibold">Revenue</h2>
         <p role="status" className="mt-1 text-sm text-muted-foreground">
@@ -63,7 +63,7 @@ export function RevenueSectionSkeleton() {
 /** `FailedPaymentsSection` while Stripe answers. */
 export function FailedPaymentsSkeleton() {
   return (
-    <section id="failed-payments" className="w-full scroll-mt-24" aria-busy="true">
+    <section id="failed-payments" className="w-full scroll-mt-36" aria-busy="true">
       <Card className="bg-white dark:bg-black">
         <CardHeader>
           <CardTitle>Failed payments</CardTitle>

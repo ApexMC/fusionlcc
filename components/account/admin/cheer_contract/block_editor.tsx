@@ -66,7 +66,7 @@ function Checkbox({
   onChange: (checked: boolean) => void
 }) {
   return (
-    <label className="flex w-fit cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+    <label className="flex w-fit cursor-pointer items-center gap-2 text-xs text-muted-foreground pointer-coarse:min-h-11">
       <input
         type="checkbox"
         checked={checked}

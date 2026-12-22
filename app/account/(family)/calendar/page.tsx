@@ -1,14 +1,14 @@
-import { CalendarDays } from "lucide-react"
+import type { Metadata } from "next"
 
 import { requireParentAccountSession } from "@/app/account/_lib/route-guards"
-import {
-  AccountDashboardFrame,
-  AccountSectionHeader,
-} from "@/components/account/dashboard_navigation"
-import { ParentSchedule } from "@/components/account/parent_schedule"
+import { AccountDashboardFrame, DashboardHeader } from "@/components/account/dashboard_navigation"
+import { ParentCalendar } from "@/components/account/parent_calendar"
 import { hasFamilyPermission } from "@/lib/account/auth"
 import { getParentDashboardData } from "@/lib/account/data"
+import { personalCalendarDaysAhead } from "@/lib/calendar"
 import { getDateKeyInTimeZone } from "@/lib/date_keys"
+
+export const metadata: Metadata = { title: "Schedule" }
 
 export default async function ParentCalendarPage() {
   const session = await requireParentAccountSession()
@@ -17,15 +17,14 @@ export default async function ParentCalendarPage() {
 
   return (
     <AccountDashboardFrame>
-      <AccountSectionHeader
-        title="My Calendar"
-        description="View class sessions and cheer practices for your athletes."
-        icon={CalendarDays}
+      <DashboardHeader
+        title="Schedule"
+        description={`Class sessions and cheer practices for the next ${personalCalendarDaysAhead} days. Select one to report an absence.`}
       />
-      <ParentSchedule
+      <ParentCalendar
         {...calendar}
         todayDateKey={todayDateKey}
-        showSectionHeading={false}
+        daysAhead={personalCalendarDaysAhead}
         canReportAbsences={hasFamilyPermission(session, "manage")}
         canResetFeed={hasFamilyPermission(session, "manage")}
       />

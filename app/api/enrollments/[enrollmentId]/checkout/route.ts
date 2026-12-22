@@ -104,7 +104,7 @@ export async function POST(
         enrollmentId: String(context.enrollment.enrollment_id),
         sessionId: "{CHECKOUT_SESSION_ID}",
       })}`,
-      cancel_url: `${origin}/account?checkout=canceled&enrollment=${context.enrollment.enrollment_id}`,
+      cancel_url: `${origin}/account/family?checkout=canceled&enrollment=${context.enrollment.enrollment_id}`,
       client_reference_id: String(context.enrollment.enrollment_id),
       metadata,
       subscription_data: {

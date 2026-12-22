@@ -1,11 +1,12 @@
 // app/dashboard/layout.tsx
 
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
+import { SITE_NAME } from "@/lib/site";
+import { redirectToLogin } from "@/lib/login-redirect";
 import createClient from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
-  title: "My Account",
+  title: { default: "My Account", template: `%s | ${SITE_NAME}` },
   robots: { index: false, follow: false },
 };
 
@@ -19,7 +20,7 @@ export default async function AccountLayout({
   const { data: claims, error } = await supabase.auth.getClaims();
 
   if (error || !claims?.claims?.sub) {
-    redirect("/login");
+    return redirectToLogin();
   }
 {/*
   const { data: membership } = await supabase

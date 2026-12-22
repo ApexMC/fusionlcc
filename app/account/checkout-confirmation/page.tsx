@@ -13,7 +13,7 @@ import {
 } from "@/lib/account/checkout-confirmation"
 
 export const metadata = {
-  title: "Enrollment confirmation | Limitless Cheer & Gymnastics",
+  title: "Enrollment confirmation",
   robots: { index: false, follow: false },
 }
 

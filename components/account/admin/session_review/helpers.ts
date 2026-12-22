@@ -449,11 +449,3 @@ export function getInitialDraft(athlete: ClassSessionExpectedAthlete): Attendanc
     reviewedAt: athlete.attendanceReviewedAt,
   }
 }
-
-export function buildDrafts(athletes: ClassSessionExpectedAthlete[]) {
-  return athletes.reduce<Record<string, AttendanceDraft>>((drafts, athlete) => {
-    drafts[getAttendanceKey(athlete)] = getInitialDraft(athlete)
-
-    return drafts
-  }, {})
-}

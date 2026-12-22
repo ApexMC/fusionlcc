@@ -3,7 +3,7 @@ import Link from "next/link"
 import { connection } from "next/server"
 import { ArrowLeft } from "lucide-react"
 
-import MonthlyCalendar from "@/components/classes/monthly_calendar"
+import { ClassCalendar } from "@/components/classes/class_calendar"
 import { getPublicClassCalendarData } from "@/lib/classes/data"
 import { getDateKeyInTimeZone } from "@/lib/date_keys"
 import { Button } from "@/components/ui/button"
@@ -46,7 +46,7 @@ export default async function ClassCalendarPage() {
           </p>
         </div>
 
-        <MonthlyCalendar
+        <ClassCalendar
           sessions={sessions}
           deadPeriods={deadPeriods}
           todayDateKey={todayDateKey}

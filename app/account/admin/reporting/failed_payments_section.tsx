@@ -35,7 +35,7 @@ export async function FailedPaymentsSection() {
   }
 
   return (
-    <section id="failed-payments" className="w-full scroll-mt-24" aria-labelledby="failed-payments-title">
+    <section id="failed-payments" className="w-full scroll-mt-36" aria-labelledby="failed-payments-title">
       <Card className="bg-white dark:bg-black">
         <CardHeader>
           <CardTitle id="failed-payments-title">Failed payments</CardTitle>

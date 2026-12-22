@@ -20,6 +20,7 @@ import { formatSessionDate as formatDate, formatSessionStatus, getSessionSchedul
 import { AttendanceReviewTable } from "@/components/account/admin/session_review/attendance_review_table"
 import { SortHeaderButton } from "@/components/account/admin/session_review/sort_header_button"
 import { UpcomingSessionsPanel } from "@/components/account/admin/session_review/upcoming_sessions_panel"
+import { useAttendanceWork } from "@/components/account/admin/session_review/attendance_work"
 import { attendanceFilterOptions, sortOptions, selectControlClassName, type AttendanceFilter, type SortKey, type SortDirection, type FilterOption, getDefaultDateRange, getSessionTime, getTimeInputValue, getSessionDurationMinutes, getAttendanceSummary, matchesAttendanceFilter, getScheduleFilterValue, isFutureScheduledSession, getParentEmailCount, matchesSearch, isInDateRange, compareText, compareSessions, getDefaultSortDirection, shouldIgnoreRowClick } from "@/components/account/admin/session_review/helpers"
 
 export function SessionReview({
@@ -77,6 +78,10 @@ export function SessionReview({
   const filterPanelId = React.useId()
   const router = useRouter()
   const { toast } = useToast()
+  const attendanceWork = useAttendanceWork()
+  const unsavedSessions = sessions.filter((session) =>
+    attendanceWork.unsavedSessionIds.includes(session.sessionId)
+  )
   function attendanceDisabledReason(session: ClassSessionDisplayRecord) {
     if (attendanceUnavailableReason) return attendanceUnavailableReason
     if (program !== "cheer") return undefined
@@ -223,6 +228,7 @@ export function SessionReview({
   const hasCustomSort = sortKey !== "date" || sortDirection !== "desc"
 
   function toggleSession(sessionId: string) {
+    attendanceWork.forgetSaved(sessionId)
     setExpandedSessionId((current) => (current === sessionId ? null : sessionId))
   }
 
@@ -386,6 +392,20 @@ export function SessionReview({
     } finally {
       setCreatingMakeupSession(false)
     }
+  }
+
+  function renderAttendanceReview(session: ClassSessionDisplayRecord) {
+    return (
+      <AttendanceReviewTable
+        session={session}
+        saveAttendance={saveAttendance}
+        program={program}
+        disabledReason={attendanceDisabledReason(session)}
+        work={attendanceWork.getWork(session.sessionId)}
+        onWorkChange={(change) => attendanceWork.update(session.sessionId, change)}
+        onDiscard={() => attendanceWork.discard(session.sessionId)}
+      />
+    )
   }
 
   return (
@@ -556,6 +576,15 @@ export function SessionReview({
             </Button>
           </div>
         </div>
+        {unsavedSessions.length ? (
+          <p role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
+            <span className="font-medium">Attendance not saved yet:</span>{" "}
+            {unsavedSessions
+              .map((session) => `${session.className}, ${formatDate(session.sessionDate)}`)
+              .join("; ")}
+            . Open each session and save before you leave this page.
+          </p>
+        ) : null}
         <UpcomingSessionsPanel
           sessions={upcomingSessions}
           open={upcomingSessionsOpen}
@@ -581,9 +610,14 @@ export function SessionReview({
                         {getSessionTime(session)}
                       </div>
                     </div>
-                    <Badge variant={getSessionStatusVariant(session.status)}>
-                      {formatSessionStatus(session.status)}
-                    </Badge>
+                    <div className="flex flex-wrap justify-end gap-1.5">
+                      {attendanceWork.getWork(session.sessionId).dirty ? (
+                        <Badge variant="warning">Not saved yet</Badge>
+                      ) : null}
+                      <Badge variant={getSessionStatusVariant(session.status)}>
+                        {formatSessionStatus(session.status)}
+                      </Badge>
+                    </div>
                   </div>
                   <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
                     <div>
@@ -635,7 +669,7 @@ export function SessionReview({
                   </div>
                   {isExpanded ? (
                     <div className="mt-3">
-                      <AttendanceReviewTable session={session} saveAttendance={saveAttendance} program={program} disabledReason={attendanceDisabledReason(session)} />
+                      {renderAttendanceReview(session)}
                     </div>
                   ) : null}
                 </div>
@@ -755,6 +789,9 @@ export function SessionReview({
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center justify-end gap-3">
+                          {attendanceWork.getWork(session.sessionId).dirty ? (
+                            <Badge variant="warning">Not saved yet</Badge>
+                          ) : null}
                           <span className="text-xs text-muted-foreground">
                             {attendanceSummary.reviewed} /{" "}
                             {attendanceSummary.total}
@@ -785,7 +822,7 @@ export function SessionReview({
                           colSpan={6}
                           className="whitespace-normal bg-muted/30 p-4"
                         >
-                          <AttendanceReviewTable session={session} saveAttendance={saveAttendance} program={program} disabledReason={attendanceDisabledReason(session)} />
+                          {renderAttendanceReview(session)}
                         </TableCell>
                       </TableRow>
                     ) : null}

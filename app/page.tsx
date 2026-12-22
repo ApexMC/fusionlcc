@@ -3,9 +3,13 @@ import limitlessLogo from "@/public/images/logos/limitless_logo.png";
 import Link from "next/link";
 import { Sparkles, Users, Trophy, HeartHandshake } from "lucide-react";
 import ClassCard from "@/components/classes/class_card";
+import { getPublicClasses } from "@/lib/classes/data";
 import type { Metadata } from "next";
 import {
   BUSINESS_ADDRESS,
+  BUSINESS_EMAIL,
+  BUSINESS_MAP_URL,
+  BUSINESS_PHONE,
   SITE_ALTERNATE_NAMES,
   SITE_DESCRIPTION,
   SITE_NAME,
@@ -58,8 +62,9 @@ const structuredData = {
         latitude: 37.93724,
         longitude: -86.75749,
       },
-      // Place ID from the footer's Google Maps embed (0x511c8f60edb5e7c9).
-      hasMap: "https://maps.google.com/?cid=5844704062887815113",
+      hasMap: BUSINESS_MAP_URL,
+      ...(BUSINESS_PHONE ? { telephone: BUSINESS_PHONE } : {}),
+      ...(BUSINESS_EMAIL ? { email: BUSINESS_EMAIL } : {}),
       areaServed: "Tell City, Indiana",
       sameAs: SOCIAL_PROFILES,
     },
@@ -93,7 +98,39 @@ const highlights = [
   },
 ];
 
-export default function Home() {
+// Names, prices, and lengths come from the class records. Only the wording
+// and picture are chosen here.
+const featuredClassContent = [
+  {
+    slug: "me-1-2yr",
+    imageSrc: "/images/classes/class_1.png",
+    imageAlt: "Me + 1 class",
+    description:
+      "Designed for our youngest athletes, this class introduces basic movement, coordination, and tumbling skills in a fun supportive environment.",
+  },
+  {
+    slug: "beginner-level-1",
+    imageSrc: "/images/classes/class_4.png",
+    imageAlt: "Beginner tumbling class",
+    description:
+      "Ideal for athletes beginning their tumbling journey. This class focuses on developing strength, flexibility, body control, and proper technique.",
+  },
+];
+
+// Kept in step with the classes page.
+export const revalidate = 3600;
+
+export default async function Home() {
+  const classes = await getPublicClasses();
+  const matchedClasses = featuredClassContent.flatMap((content) => {
+    const classRecord = classes.find(({ slug }) => slug === content.slug);
+    return classRecord ? [{ ...classRecord, ...content }] : [];
+  });
+  // If a featured class is renamed or retired, show current ones instead.
+  const featuredClasses = matchedClasses.length
+    ? matchedClasses
+    : classes.slice(0, 2);
+
   return (
     <div className="flex flex-col flex-1 items-center justify-center bg-zinc-100 dark:bg-zinc-900 font-sans">
       <script
@@ -183,46 +220,40 @@ export default function Home() {
       </section>
 
       {/* Featured Classes */}
-      <section className="w-full max-w-5xl px-6 py-16 sm:px-16">
-        <h2 className="text-center text-3xl font-bold text-zinc-800 dark:text-zinc-200">
-          Featured Classes
-        </h2>
-        <p className="mx-auto mt-3 max-w-2xl text-center text-zinc-600 dark:text-zinc-400">
-          A sample of what we offer — visit our classes page for the full schedule and pricing.
-        </p>
-        <div className="mt-12 grid grid-cols-1 gap-12">
-          <ClassCard
-            imageSrc="/images/classes/class_1.png"
-            imageAlt="Me + 1 class"
-            className="Me + 1 (2yr)"
-            slug="me-1-2yr"
-            price={48}
-            duration={30}
-            description="Designed for our youngest athletes, this class introduces basic movement, coordination, and tumbling skills in a fun supportive environment."
-            imagePosition="left"
-            imageSizes="(min-width: 1024px) 212px, (min-width: 768px) calc((100vw - 176px) / 4), (min-width: 640px) calc(100vw - 176px), calc(100vw - 96px)"
-          />
-          <ClassCard
-            imageSrc="/images/classes/class_4.png"
-            imageAlt="Beginner tumbling class"
-            className="Beginner / Level 1"
-            slug="beginner-level-1"
-            price={59}
-            duration={55}
-            description="Ideal for athletes beginning their tumbling journey. This class focuses on developing strength, flexibility, body control, and proper technique."
-            imagePosition="right"
-            imageSizes="(min-width: 1024px) 212px, (min-width: 768px) calc((100vw - 176px) / 4), (min-width: 640px) calc(100vw - 176px), calc(100vw - 96px)"
-          />
-        </div>
-        <div className="mt-12 flex justify-center">
-          <Link
-            href="/classes"
-            className="inline-block rounded font-semibold text-white bg-purple-500 px-5 py-2.5 hover:bg-purple-600 focus:outline-none focus:ring-2 focus:ring-purple-300"
-          >
-            See All Classes
-          </Link>
-        </div>
-      </section>
+      {featuredClasses.length ? (
+        <section className="w-full max-w-5xl px-6 py-16 sm:px-16">
+          <h2 className="text-center text-3xl font-bold text-zinc-800 dark:text-zinc-200">
+            Featured Classes
+          </h2>
+          <p className="mx-auto mt-3 max-w-2xl text-center text-zinc-600 dark:text-zinc-400">
+            A sample of what we offer — visit our classes page for the full schedule and pricing.
+          </p>
+          <div className="mt-12 grid grid-cols-1 gap-12">
+            {featuredClasses.map((featuredClass, index) => (
+              <ClassCard
+                key={featuredClass.slug}
+                imageSrc={featuredClass.imageSrc}
+                imageAlt={featuredClass.imageAlt}
+                className={featuredClass.className}
+                slug={featuredClass.slug}
+                price={featuredClass.price}
+                duration={featuredClass.durationLabel}
+                description={featuredClass.description}
+                imagePosition={index % 2 === 0 ? "left" : "right"}
+                imageSizes="(min-width: 1024px) 212px, (min-width: 768px) calc((100vw - 176px) / 4), (min-width: 640px) calc(100vw - 176px), calc(100vw - 96px)"
+              />
+            ))}
+          </div>
+          <div className="mt-12 flex justify-center">
+            <Link
+              href="/classes"
+              className="inline-block rounded font-semibold text-white bg-purple-500 px-5 py-2.5 hover:bg-purple-600 focus:outline-none focus:ring-2 focus:ring-purple-300"
+            >
+              See All Classes
+            </Link>
+          </div>
+        </section>
+      ) : null}
 
       {/* Call To Action */}
       <section className="w-full bg-linear-to-r from-purple-700 to-purple-500 py-8 text-center text-white">

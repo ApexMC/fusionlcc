@@ -15,6 +15,10 @@ export const metadata: Metadata = pageMetadata({
   path: "/classes",
 })
 
+// Schedule changes refresh this page at once. Prices can also be changed
+// outside the app, so pick those up within the hour.
+export const revalidate = 3600
+
 export default async function ClassSchedules() {
   const classes = await getPublicClasses()
 
@@ -57,7 +61,7 @@ export default async function ClassSchedules() {
                 className={classRecord.className}
                 slug={classRecord.slug}
                 price={classRecord.price}
-                duration={classRecord.durationMinutes}
+                duration={classRecord.durationLabel}
                 description={classRecord.description}
                 scheduleSummary={classRecord.scheduleSummary}
                 imagePosition={index % 2 === 0 ? "left" : "right"}

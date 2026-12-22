@@ -67,7 +67,7 @@ export function FamilyMessageComposer({ audiences }: { audiences: AudienceOption
   }
 
   return (
-    <Card id="messages" className="w-full scroll-mt-24 bg-white dark:bg-black">
+    <Card id="messages" className="w-full scroll-mt-36 bg-white dark:bg-black">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-xl">
           <Users className="size-5" aria-hidden="true" />

@@ -54,6 +54,10 @@ export function SmartSelect({
   disabled,
   required,
   onInvalid,
+  id,
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledby,
+  "aria-describedby": ariaDescribedby,
   ...selectProps
 }: SmartSelectProps) {
   const [open, setOpen] = React.useState(false)
@@ -82,6 +86,10 @@ export function SmartSelect({
     return (
       <select
         {...selectProps}
+        id={id}
+        aria-label={ariaLabel}
+        aria-labelledby={ariaLabelledby}
+        aria-describedby={ariaDescribedby}
         value={selectedValue}
         required={required}
         disabled={disabled}
@@ -110,32 +118,6 @@ export function SmartSelect({
         className?.includes("flex-1") && "flex-1"
       )}
     >
-      <select
-        {...selectProps}
-        value={selectedValue}
-        required={required}
-        disabled={disabled}
-        tabIndex={-1}
-        aria-hidden="true"
-        className="pointer-events-none absolute size-px opacity-0"
-        onChange={(event) => selectValue(event.target.value)}
-        onInvalid={(event) => {
-          setInvalid(true)
-          setOpen(true)
-          onInvalid?.(event)
-          requestAnimationFrame(() => triggerRef.current?.focus())
-        }}
-      >
-        {options.map((option) => (
-          <option
-            key={String(option.value)}
-            value={option.value}
-            disabled={option.disabled}
-          >
-            {option.label}
-          </option>
-        ))}
-      </select>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button
@@ -146,7 +128,10 @@ export function SmartSelect({
             aria-expanded={open}
             aria-required={required || undefined}
             aria-invalid={invalid || undefined}
-            aria-label={selectProps["aria-label"]}
+            id={id}
+            aria-label={ariaLabel}
+            aria-labelledby={ariaLabelledby}
+            aria-describedby={ariaDescribedby}
             disabled={disabled}
             className={cn(
               "w-full justify-between font-normal",
@@ -198,6 +183,33 @@ export function SmartSelect({
           </Command>
         </PopoverContent>
       </Popover>
+      {/* After the button, so a <label> around both belongs to the button. */}
+      <select
+        {...selectProps}
+        value={selectedValue}
+        required={required}
+        disabled={disabled}
+        tabIndex={-1}
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-0 left-0 size-px opacity-0"
+        onChange={(event) => selectValue(event.target.value)}
+        onInvalid={(event) => {
+          setInvalid(true)
+          setOpen(true)
+          onInvalid?.(event)
+          requestAnimationFrame(() => triggerRef.current?.focus())
+        }}
+      >
+        {options.map((option) => (
+          <option
+            key={String(option.value)}
+            value={option.value}
+            disabled={option.disabled}
+          >
+            {option.label}
+          </option>
+        ))}
+      </select>
     </div>
   )
 }

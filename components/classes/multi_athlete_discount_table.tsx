@@ -9,6 +9,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { formatMonthlyPrice } from "@/lib/classes/price"
 
 type DiscountClass = {
   classId: string
@@ -18,14 +19,6 @@ type DiscountClass = {
 
 type MultiAthleteDiscountTableProps = {
   classes: DiscountClass[]
-}
-
-function formatMonthlyPrice(price: number) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: Number.isInteger(price) ? 0 : 2,
-  }).format(price)
 }
 
 export default function MultiAthleteDiscountTable({

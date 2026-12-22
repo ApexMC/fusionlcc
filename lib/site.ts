@@ -19,6 +19,13 @@ export const BUSINESS_ADDRESS = {
   addressCountry: "US",
 }
 
+// Place ID from the footer's Google Maps embed (0x511c8f60edb5e7c9).
+export const BUSINESS_MAP_URL = "https://maps.google.com/?cid=5844704062887815113"
+
+// Shown as tappable links on the contact page and in the footer once filled in.
+export const BUSINESS_PHONE: string | null = null // For example "(812) 555-0123"
+export const BUSINESS_EMAIL: string | null = null
+
 export const SOCIAL_PROFILES = [
   "https://www.facebook.com/fusioncheerpride/",
   "https://www.tiktok.com/@limitlesscheerco",

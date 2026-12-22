@@ -50,6 +50,13 @@
   --font-heading: var(--font-sans);
 }
 
+/* Dropdowns match the 44px buttons and inputs on touch screens. */
+@media (pointer: coarse) {
+  select:not([multiple], [aria-hidden="true"]) {
+    min-height: 2.75rem;
+  }
+}
+
 /* Smooth in-page jumps, unless the visitor asked for reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
   html {

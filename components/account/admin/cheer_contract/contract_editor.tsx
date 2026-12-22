@@ -399,11 +399,11 @@ export function ContractEditor({
           </section>
         </div>
 
-        <div className={cn("min-w-0 xl:sticky xl:top-24", mode === "edit" && "max-xl:hidden")}>
+        <div className={cn("min-w-0 xl:sticky xl:top-36", mode === "edit" && "max-xl:hidden")}>
           <p className="mb-2 text-sm font-medium text-muted-foreground max-xl:hidden">Preview: what families will see</p>
           <div
             ref={previewRef}
-            className="rounded-lg border bg-background p-3 xl:max-h-[calc(100vh-13rem)] xl:overflow-y-auto"
+            className="rounded-lg border bg-background p-3 xl:max-h-[calc(100vh-16rem)] xl:overflow-y-auto"
           >
             <CheerContractContent content={content} />
           </div>

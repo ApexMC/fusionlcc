@@ -4,7 +4,7 @@ import Link from "next/link";
 
 const Logo = () => {
   return (
-    <Link href="/" className="block">
+    <Link href="/" className="block shrink-0">
       <Image
         src={limitlessLogo}
         alt="Logo"

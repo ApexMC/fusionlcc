@@ -1,5 +1,4 @@
 import { Suspense } from "react"
-import { CreditCard } from "lucide-react"
 
 import { TodayPanel } from "@/app/account/_components/today_panel"
 import { attendanceReviewLabel, countLabel } from "@/app/account/_lib/dashboard-format"
@@ -24,12 +23,7 @@ const adminDashboardSections = [
   adminDashboardRoutes.athletes,
   adminDashboardRoutes.staff,
   adminDashboardRoutes.enrollments,
-  {
-    title: "Billing",
-    description: "Maintain billing setup, program type, and Stripe pricing.",
-    href: "/account/admin/billing",
-    icon: CreditCard,
-  },
+  adminDashboardRoutes.billing,
   adminDashboardRoutes.contract,
   adminDashboardRoutes.schedules,
   adminDashboardRoutes.sessions,
@@ -51,7 +45,7 @@ function getAdminDashboardLinks({ counts }: AdminHomeData): DashboardNavItem[] {
           tone: counts.pendingRequests ? "warning" : "success",
           detail: countLabel(counts.totalEnrollments, "enrollment"),
         }
-      case "/account/admin/billing":
+      case adminDashboardRoutes.billing.href:
         return {
           ...section,
           badge: countLabel(counts.billingSetupGaps, "setup gap"),

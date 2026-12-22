@@ -1,8 +1,7 @@
-import { redirect } from "next/navigation"
-
 import { TryoutRequestForm } from "@/components/cheer/tryout_request_form"
 import { getAccountSession } from "@/lib/account/auth"
 import { getCheerTryoutRequestData } from "@/lib/account/data"
+import { redirectToLogin } from "@/lib/login-redirect"
 import type { Metadata } from "next"
 
 export const metadata: Metadata = {
@@ -14,7 +13,7 @@ export default async function RequestTryoutPage() {
   const session = await getAccountSession()
 
   if (!session?.userId) {
-    redirect("/login")
+    return redirectToLogin()
   }
 
   const requestData = await getCheerTryoutRequestData(

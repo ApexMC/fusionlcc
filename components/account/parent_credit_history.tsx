@@ -1,6 +1,5 @@
 "use client"
 
-import { useEffect } from "react"
 import { History, LoaderCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -36,19 +35,12 @@ export function ParentCreditHistory({ customers, pages, historyLoaded = true, di
   onMore: (page: BillingCreditPage) => void
   onInvoice: (invoiceId: string) => void
 }) {
-  useEffect(() => {
-    // Billing loads after the dashboard, so honor links followed before this card exists.
-    if (window.location.hash === "#credit-balance") {
-      document.getElementById("credit-balance")?.scrollIntoView({ block: "start" })
-    }
-  }, [])
-
-  return <Card id="credit-balance" className="@container/billing-card min-h-0 max-h-[32rem] scroll-mt-24 rounded-lg bg-white dark:bg-black">
-    <CardHeader className="shrink-0 space-y-2">
+  return <Card id="credit-balance" className="@container/billing-card scroll-mt-36 rounded-lg bg-white dark:bg-black">
+    <CardHeader className="space-y-2">
       <CardTitle className="flex items-center gap-2 text-lg"><History className="size-4" />Credit balance &amp; history</CardTitle>
       <p className="text-sm text-muted-foreground">Available credit automatically reduces future invoices in the same currency. This balance does not include unpaid invoices.</p>
     </CardHeader>
-    <CardContent tabIndex={0} role="region" aria-label="Credit balance and history" className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain outline-none [scrollbar-gutter:stable] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+    <CardContent className="space-y-5">
       {!customers.length ? <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Credit history will appear after your billing account is created.</div> : null}
       {customers.map(customer => {
         const page = pages.find(item => item.customerId === customer.id)

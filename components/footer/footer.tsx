@@ -1,11 +1,12 @@
 import Link from "next/link";
 
 import { footerNavigationItems } from "@/components/navigation/links";
+import { BUSINESS_EMAIL, BUSINESS_MAP_URL, BUSINESS_PHONE } from "@/lib/site";
 
 const Footer = () => {
   return (
     <footer className="border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-black">
-      <div className="mx-auto px-24 py-8 grid gap-12 md:gap-20 md:grid-cols-2">
+      <div className="mx-auto px-6 sm:px-24 py-8 grid gap-12 md:gap-20 md:grid-cols-2">
         
         {/* Brand */}
         <div className="flex flex-col md:flex-row items-center justify-center gap-8">
@@ -24,11 +25,34 @@ const Footer = () => {
             <h3 className="text-2xl font-semibold text-center tracking-tight text-zinc-900 dark:text-zinc-50">
               Fusion - Limitless Cheer Co.
             </h3>
-            <a href="/contact" className="mt-4 px-4 py-2 font-bold bg-linear-to-r from-purple-700 to-purple-500 text-white rounded hover:from-purple-500 hover:to-purple-700 transition hover:border hover:border-purple-600">
+            <a href="/contact" className="mt-4 inline-flex min-h-11 items-center px-4 py-2 font-bold bg-linear-to-r from-purple-700 to-purple-500 text-white rounded hover:from-purple-500 hover:to-purple-700 transition hover:border hover:border-purple-600">
               Contact Us
             </a>
-            <address className="text-center not-italic text-zinc-700 dark:text-zinc-200 mt-8">
-              218 US Highway 66, Tell City, IN 47586
+            <address className="text-center not-italic text-zinc-700 dark:text-zinc-200 mt-4">
+              <a
+                href={BUSINESS_MAP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-11 items-center hover:text-purple-600 transition"
+              >
+                218 US Highway 66, Tell City, IN 47586
+              </a>
+              {BUSINESS_PHONE ? (
+                <a
+                  href={`tel:${BUSINESS_PHONE.replace(/[^0-9+]/g, "")}`}
+                  className="flex min-h-11 items-center justify-center hover:text-purple-600 transition"
+                >
+                  {BUSINESS_PHONE}
+                </a>
+              ) : null}
+              {BUSINESS_EMAIL ? (
+                <a
+                  href={`mailto:${BUSINESS_EMAIL}`}
+                  className="flex min-h-11 items-center justify-center hover:text-purple-600 transition"
+                >
+                  {BUSINESS_EMAIL}
+                </a>
+              ) : null}
             </address>
           </div>
         </div>
@@ -38,12 +62,12 @@ const Footer = () => {
           <h4 className="text-sm font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-200">
             Explore
           </h4>
-          <ul className="mt-4 space-y-2 text-sm text-zinc-700 dark:text-zinc-200 text-center md:text-start">
+          <ul className="mt-4 text-sm text-zinc-700 dark:text-zinc-200 text-center md:text-start">
             {footerNavigationItems.map((item) => (
               <li key={item.href}>
                 <Link
                   href={item.href}
-                  className="hover:text-purple-600 transition"
+                  className="inline-flex min-h-11 items-center hover:text-purple-600 transition md:min-h-8"
                 >
                   {item.label}
                 </Link>

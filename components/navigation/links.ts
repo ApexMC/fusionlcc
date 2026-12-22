@@ -14,6 +14,8 @@ export const navigationItems = [
     label: "Competitive Cheer",
     showInFooter: true,
   },
+  // The footer already has its own Contact Us button.
+  { href: "/contact", label: "Contact", showInFooter: false },
 ] satisfies NavigationItem[]
 
 export const footerNavigationItems = [

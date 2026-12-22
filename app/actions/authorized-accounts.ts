@@ -64,7 +64,7 @@ export async function createAuthorizedAccount(payload: AccountPayload): Promise<
     }
     return { ok: false, message: error instanceof Error ? error.message : "The authorized account could not be created." }
   }
-  revalidatePath("/account")
+  revalidatePath("/account", "layout")
   return { ok: true, message: "Authorized account created. Share the email and initial password with this person so they can sign in." }
 }
 
@@ -76,7 +76,7 @@ export async function revokeAuthorizedAccount(accountId: string): Promise<Action
     .eq("account_id", accountId).eq("primary_user_id", session.userId)
     .select("account_id").maybeSingle()
   if (error || !data) return { ok: false, message: error?.message ?? "Authorized account was not found on your family account." }
-  revalidatePath("/account")
+  revalidatePath("/account", "layout")
   return { ok: true, message: "Access to your family account has been removed." }
 }
 
@@ -94,6 +94,6 @@ export async function updateAuthorizedAccountAccess(accountId: string, accessLev
       ? "Access levels are not set up yet. Please contact the gym." : error.message }
   }
   if (!data) return { ok: false, message: "Authorized account was not found on your family account." }
-  revalidatePath("/account")
+  revalidatePath("/account", "layout")
   return { ok: true, message: "Access level updated. It applies the next time they load a page." }
 }

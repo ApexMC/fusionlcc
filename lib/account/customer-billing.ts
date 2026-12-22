@@ -8,7 +8,8 @@ import { getStripe } from "@/lib/stripe/server"
 import { getCardsOnFile } from "@/lib/account/stripe-cards"
 import { fetchAllRows } from "@/lib/account/pagination"
 import { isEndedSubscription } from "@/lib/account/customer-billing-types"
-import type { BillingBalance, BillingCreditPage, BillingInvoice, BillingInvoiceDetail, BillingInvoicePage, BillingSubscription, CustomerBillingData } from "@/lib/account/customer-billing-types"
+import type { BillingBalance, BillingCreditPage, BillingInvoice, BillingInvoiceDetail, BillingInvoicePage, BillingSubscription, CustomerBillingData, NextPayment } from "@/lib/account/customer-billing-types"
+import { getDateKeyInTimeZone } from "@/lib/date_keys"
 
 export class BillingError extends Error {
   constructor(message: string, public status = 400) { super(message) }
@@ -211,7 +212,7 @@ function customerBalances(customer: Stripe.Customer, fallbackCurrency?: string |
 
 /**
  * One customer read and one open-invoice list per billing account, shared by
- * the dashboard's credit card and "needs your attention" strip in a request.
+ * the credit card, next payment, and "needs your attention" strip in a request.
  */
 const getFamilyBillingSnapshot = cache(async (context: BillingContext) => {
   if (!context.customerIds.length) return []
@@ -263,6 +264,89 @@ export async function getBillingAlerts(context: BillingContext, now = new Date()
     }
   }
   return alerts
+}
+
+// Stripe keeps renewing past-due subscriptions, but does not charge unpaid ones.
+const renewingStatuses = new Set(["active", "trialing", "past_due"])
+
+/**
+ * The family's next automatic charge. Subscriptions that renew on the same day
+ * are added together, since that is what the family sees leave their account.
+ */
+export async function getNextPayment(context: BillingContext): Promise<NextPayment | null> {
+  const snapshot = await getFamilyBillingSnapshot(context)
+  const renewals = snapshot.flatMap(({ customer, subscriptions }) => customer.deleted ? [] : subscriptions.flatMap(subscription => {
+    const renewsAt = subscription.items.data[0]?.current_period_end
+    if (!renewsAt || subscription.pause_collection || !renewingStatuses.has(subscription.status)) return []
+    const endsFirst = subscription.cancel_at_period_end || Boolean(subscription.cancel_at && subscription.cancel_at <= renewsAt)
+    return endsFirst ? [] : [{ customer, subscription, renewsAt }]
+  }))
+  if (!renewals.length) return null
+
+  const first = renewals.reduce((earliest, renewal) => renewal.renewsAt < earliest.renewsAt ? renewal : earliest)
+  const currency = first.subscription.currency
+  const dayOf = (seconds: number) => getDateKeyInTimeZone(new Date(seconds * 1000))
+  const due = renewals.filter(renewal => dayOf(renewal.renewsAt) === dayOf(first.renewsAt) && renewal.subscription.currency === currency)
+
+  const [charge, productNames] = await Promise.all([
+    previewCharge(due, currency).catch(error => {
+      console.error("The next payment could not be previewed", error)
+      return null
+    }),
+    getSubscriptionProductNames(due.map(renewal => renewal.subscription)),
+  ])
+  const prices = due.flatMap(({ subscription }) => subscription.items.data.map(item =>
+    item.price.unit_amount === null ? null : item.price.unit_amount * (item.quantity ?? 1)))
+  const listedPrice = prices.reduce<number | null>((total, price) => total === null || price === null ? null : total + price, 0)
+  const methods = new Map(due.flatMap(({ customer, subscription }) => {
+    const method = subscription.default_payment_method ??
+      (subscription.default_source ? null : customer.invoice_settings?.default_payment_method)
+    if (!method || typeof method === "string") return []
+    return [[method.id, { label: method.card?.brand ?? method.us_bank_account?.bank_name ?? method.type.replaceAll("_", " "),
+      last4: method.card?.last4 ?? method.us_bank_account?.last4 ?? null }] as const]
+  }))
+
+  return { date: first.renewsAt, currency, amount: charge ? charge.amount : listedPrice, exact: Boolean(charge),
+    creditApplied: charge?.creditApplied ?? 0, methods: [...methods.values()],
+    items: due.map(({ subscription }) => {
+      const { id, name, athleteName, role } = subscriptionRecord(context, subscription, null, productNames)
+      return { subscriptionId: id, name, athleteName, role }
+    }) }
+}
+
+/** What Stripe will charge for these renewals, after discounts, taxes, and account credit. */
+async function previewCharge(renewals: { customer: Stripe.Customer; subscription: Stripe.Subscription }[], currency: string) {
+  const previews = await Promise.all(renewals.map(({ customer, subscription }) =>
+    getStripe().invoices.createPreview({ customer: customer.id, subscription: subscription.id })))
+  const accounts = new Map<string, { customer: Stripe.Customer; total: number }>()
+  const countedItems = new Set<string>()
+
+  previews.forEach((preview, index) => {
+    const { customer } = renewals[index]
+    const account = accounts.get(customer.id) ?? { customer, total: 0 }
+    account.total += preview.total
+    // A one-off charge waiting on the account shows in every preview, but is
+    // only billed once.
+    for (const line of preview.lines.data) {
+      const invoiceItem = line.parent?.invoice_item_details?.invoice_item
+      if (!invoiceItem) continue
+      if (countedItems.has(invoiceItem)) account.total -= line.amount
+      else countedItems.add(invoiceItem)
+    }
+    accounts.set(customer.id, account)
+  })
+
+  // Each preview also spends the whole account balance, so use the totals from
+  // before it and apply the balance here once.
+  let amount = 0
+  let creditApplied = 0
+  for (const { customer, total } of accounts.values()) {
+    const balance = customerBalances(customer, currency).find(item => item.currency === currency)?.amount ?? 0
+    const charged = Math.max(0, total + balance)
+    amount += charged
+    creditApplied += Math.max(0, total - charged)
+  }
+  return { amount, creditApplied }
 }
 
 /**

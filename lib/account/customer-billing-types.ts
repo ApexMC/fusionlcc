@@ -98,6 +98,20 @@ export type CustomerBillingData = {
   access: { canPay: boolean; canManage: boolean }
 }
 
+/** The next automatic subscription charge: everything that renews on that day. */
+export type NextPayment = {
+  /** Unix seconds. */
+  date: number
+  currency: string
+  /** Null when Stripe could not preview the charge and a price is not fixed. */
+  amount: number | null
+  /** True when Stripe calculated the amount; false when it is the listed price. */
+  exact: boolean
+  creditApplied: number
+  items: { subscriptionId: string; name: string; athleteName: string | null; role: string | null }[]
+  methods: { label: string; last4: string | null }[]
+}
+
 export function isEndedSubscription(status: string) {
   return ["canceled", "incomplete_expired"].includes(status)
 }

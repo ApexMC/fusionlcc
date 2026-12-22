@@ -56,7 +56,7 @@ export function BillingPaymentForm({ clientSecret, publishableKey, stripeAccount
     try {
       const { stripe, elements } = paymentRef.current
       const result = await stripe.confirmSetup({ elements, redirect: "if_required",
-        confirmParams: { return_url: `${window.location.origin}/account#billing` } })
+        confirmParams: { return_url: `${window.location.origin}/account/billing` } })
       if (result.error) throw new Error(result.error.message ?? "Your card could not be saved.")
       if (result.setupIntent?.status !== "succeeded") throw new Error("Your card is still being verified. Refresh billing to check its status.")
       await onSaved()

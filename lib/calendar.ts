@@ -53,3 +53,40 @@ export function formatSessionTimeLabel(
 
   return startTime ?? endTime ?? "Time TBD"
 }
+
+type ScheduleBreak = { periodId: string; startsAt: string | null; endsAt: string | null }
+
+export type ScheduleEntry =
+  | { kind: "session"; key: string; dateKey: string; session: CalendarSession }
+  | { kind: "break"; key: string; dateKey: string; startsAt: string; endsAt: string }
+
+/** Sessions and breaks from today on, in date order, for list views. */
+export function getUpcomingSchedule(
+  sessions: CalendarSession[],
+  breaks: ScheduleBreak[],
+  todayDateKey: string,
+  daysAhead = personalCalendarDaysAhead
+): ScheduleEntry[] {
+  const { endsOn } = getCalendarDateRange(todayDateKey, daysAhead)
+  const entries: ScheduleEntry[] = []
+
+  for (const { periodId, startsAt, endsAt } of breaks) {
+    if (!startsAt || !endsAt || endsAt < todayDateKey || startsAt > endsOn) continue
+    entries.push({
+      kind: "break",
+      key: `break:${periodId}`,
+      // A break already under way belongs at the top of the list.
+      dateKey: startsAt < todayDateKey ? todayDateKey : startsAt,
+      startsAt,
+      endsAt,
+    })
+  }
+
+  for (const session of sessions) {
+    if (session.sessionDate < todayDateKey) continue
+    entries.push({ kind: "session", key: session.sessionId, dateKey: session.sessionDate, session })
+  }
+
+  // Sorting is stable, so sessions on one day keep their time order.
+  return entries.sort((first, second) => first.dateKey.localeCompare(second.dateKey))
+}

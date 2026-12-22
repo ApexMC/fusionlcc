@@ -1,13 +1,15 @@
 import Link from "next/link";
 import Image from "next/image";
 
+import { formatMonthlyPrice } from "@/lib/classes/price";
+
 interface ClassCardProps {
   imageSrc: string;
   imageAlt: string;
   className: string;
   slug: string;
   price?: number | null;
-  duration?: number | null;
+  duration?: string | null;
   description?: string | null;
   scheduleSummary?: string | null;
   imagePosition?: "left" | "right";
@@ -48,27 +50,27 @@ const ClassCard = ({
         </h3>
 
         <span className="text-md mb-2 text-center font-semibold text-zinc-900 dark:text-zinc-400">
-          {duration ? `${duration} mins` : "Schedule varies"}
+          {duration ?? "Schedule varies"}
           {scheduleSummary ? " • Active weekly schedule" : null}
         </span>
 
         <div className="inline-block bg-zinc-200 dark:bg-zinc-700 text-zinc-900 dark:text-white text-md font-semibold px-2 py-1 rounded mb-4">
-          {price ? `$${price} / mo` : "Contact for pricing"}
+          {price ? `${formatMonthlyPrice(price)} / mo` : "Contact for pricing"}
         </div>
 
         <p className="text-zinc-700 dark:text-zinc-300 text-center leading-relaxed mb-6">
           {description}
         </p>
 
-        <div className="flex flex-row gap-8">
+        <div className="flex flex-row flex-wrap justify-center gap-x-6 gap-y-3">
           <Link
             href={`/classes/${slug}/schedule`}
-            className="inline-block font-semibold text-md px-3 py-1.5 bg-zinc-900 dark:bg-zinc-200 text-white dark:text-zinc-900 rounded hover:bg-zinc-800 dark:hover:bg-zinc-300 focus:outline-none focus:ring-2 focus:ring-purple-300">
+            className="inline-flex min-h-11 items-center font-semibold text-md px-4 bg-zinc-900 dark:bg-zinc-200 text-white dark:text-zinc-900 rounded hover:bg-zinc-800 dark:hover:bg-zinc-300 focus:outline-none focus:ring-2 focus:ring-purple-300">
             View Schedule
           </Link>
           <Link
             href={`/classes/${slug}/register`}
-            className="inline-block font-semibold text-md px-3 py-1.5 bg-purple-500 text-white rounded hover:bg-purple-600 focus:outline-none focus:ring-2 focus:ring-purple-300">
+            className="inline-flex min-h-11 items-center font-semibold text-md px-4 bg-purple-500 text-white rounded hover:bg-purple-600 focus:outline-none focus:ring-2 focus:ring-purple-300">
             Register
           </Link>
         </div>

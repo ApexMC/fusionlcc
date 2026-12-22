@@ -4,6 +4,7 @@ import { AdminDashboard } from "@/app/account/_components/admin_dashboard"
 import { CoachDashboard } from "@/app/account/_components/coach_dashboard"
 import { ParentDashboard } from "@/app/account/_components/parent_dashboard"
 import { getAccountSession } from "@/lib/account/auth"
+import { redirectToLogin } from "@/lib/login-redirect"
 
 export default async function AccountPage({
   searchParams,
@@ -13,12 +14,16 @@ export default async function AccountPage({
   const session = await getAccountSession()
 
   if (!session) {
-    redirect("/login")
+    return redirectToLogin()
+  }
+
+  // Checkout sessions opened before the family page existed return here.
+  if (session.isParent && (await searchParams).checkout === "canceled") {
+    redirect("/account/family?checkout=canceled")
   }
 
   if (session.isParent && !session.isOwner && !session.isAdmin && !session.isCoach) {
-    const query = await searchParams
-    return <ParentDashboard session={session} checkoutCanceled={query.checkout === "canceled"} />
+    return <ParentDashboard session={session} />
   }
 
   if (session.isAdmin || session.isOwner) {

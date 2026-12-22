@@ -76,6 +76,7 @@ function getErrorMessage(error: unknown) {
 
 function revalidateClassSchedulePaths() {
   revalidatePath("/account")
+  revalidatePath("/")
   revalidatePath("/classes")
   revalidatePath("/classes/calendar")
   revalidatePath("/classes/[className]/schedule", "page")

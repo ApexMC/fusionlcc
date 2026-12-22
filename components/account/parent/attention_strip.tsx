@@ -1,6 +1,7 @@
 import { Suspense } from "react"
-import { AlertTriangle, CheckCircle2, CircleAlert, CreditCard } from "lucide-react"
+import { AlertTriangle, CircleAlert, CreditCard } from "lucide-react"
 
+import { CheckoutButton } from "@/components/account/parent/checkout_button"
 import { SectionLink } from "@/components/navigation/section-link"
 import { Button } from "@/components/ui/button"
 import {
@@ -18,7 +19,7 @@ const toneClasses: Record<AttentionItem["tone"], string> = {
   info: "border-border bg-muted/40",
 }
 
-function AttentionRow({ item }: { item: AttentionItem }) {
+function AttentionRow({ item, canPay }: { item: AttentionItem; canPay: boolean }) {
   const Icon = item.tone === "danger" ? CircleAlert : item.id.startsWith("card:") ? CreditCard : AlertTriangle
   const external = /^https?:/.test(item.href)
 
@@ -37,32 +38,33 @@ function AttentionRow({ item }: { item: AttentionItem }) {
           <p className="text-sm text-muted-foreground">{item.detail}</p>
         </div>
       </div>
-      <Button asChild size="sm" variant={item.tone === "danger" ? "destructive" : "outline"} className="shrink-0 self-start sm:self-center">
-        {external ? (
-          <a href={item.href} target="_blank" rel="noopener noreferrer">{item.actionLabel}</a>
+      <div className="shrink-0 self-start sm:self-center">
+        {item.checkoutPath && canPay ? (
+          <CheckoutButton path={item.checkoutPath} label={item.actionLabel} description={item.title} />
         ) : (
-          <SectionLink href={item.href}>{item.actionLabel}</SectionLink>
+          <Button asChild variant={item.tone === "danger" ? "destructive" : "outline"}>
+            {external ? (
+              <a href={item.href} target="_blank" rel="noopener noreferrer">{item.actionLabel}</a>
+            ) : (
+              <SectionLink href={item.href}>{item.checkoutPath ? "View enrollment" : item.actionLabel}</SectionLink>
+            )}
+          </Button>
         )}
-      </Button>
+      </div>
     </li>
   )
 }
 
 function Strip({
   items,
+  canPay,
   checkingBilling,
 }: {
   items: AttentionItem[]
+  canPay: boolean
   checkingBilling: boolean
 }) {
-  if (!items.length && !checkingBilling) {
-    return (
-      <section aria-label="Needs your attention" className="flex items-center gap-2 rounded-lg border bg-white px-4 py-3 text-sm text-muted-foreground dark:bg-black">
-        <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-        You&apos;re all caught up. Nothing needs your attention right now.
-      </section>
-    )
-  }
+  if (!items.length) return null
 
   return (
     <section aria-labelledby="attention-heading" className="space-y-3 rounded-lg border bg-white p-4 dark:bg-black">
@@ -72,11 +74,9 @@ function Strip({
         </h2>
         {checkingBilling ? <span className="text-xs text-muted-foreground">Checking billing…</span> : null}
       </div>
-      {items.length ? (
-        <ul className="space-y-2">
-          {items.map((item) => <AttentionRow key={item.id} item={item} />)}
-        </ul>
-      ) : null}
+      <ul className="space-y-2">
+        {items.map((item) => <AttentionRow key={item.id} item={item} canPay={canPay} />)}
+      </ul>
     </section>
   )
 }
@@ -87,7 +87,7 @@ function formatDue(seconds: number | null) {
     : null
 }
 
-async function BillingAttention({ items, canPay }: { items: AttentionItem[]; canPay: boolean }) {
+async function getBillingAttentionItems(canPay: boolean): Promise<AttentionItem[]> {
   const billingItems: AttentionItem[] = []
 
   try {
@@ -100,7 +100,7 @@ async function BillingAttention({ items, canPay }: { items: AttentionItem[]; can
           tone: "danger",
           title: alert.failed ? "A payment failed" : "An invoice is past due",
           detail: `${formatBillingMoney(alert.amountRemaining, alert.currency)} is still owed${alert.number ? ` on invoice ${alert.number}` : ""}${due ? ` (due ${due})` : ""}.`,
-          href: canPay && alert.paymentUrl ? alert.paymentUrl : "#billing",
+          href: canPay && alert.paymentUrl ? alert.paymentUrl : "/account/billing#invoices",
           actionLabel: canPay && alert.paymentUrl ? "Pay invoice" : "View billing",
         })
       } else {
@@ -109,7 +109,7 @@ async function BillingAttention({ items, canPay }: { items: AttentionItem[]; can
           tone: alert.expired ? "danger" : "warning",
           title: alert.expired ? "Your default card has expired" : "Your default card expires soon",
           detail: `${alert.label.replace(/^\w/, (letter) => letter.toUpperCase())}${alert.last4 ? ` ending in ${alert.last4}` : ""} expires ${alert.expiry}. Add a new card so subscriptions keep running.`,
-          href: "#billing",
+          href: "/account/billing#payment-methods",
           actionLabel: canPay ? "Update card" : "View billing",
         })
       }
@@ -120,17 +120,35 @@ async function BillingAttention({ items, canPay }: { items: AttentionItem[]; can
     }
   }
 
-  return <Strip items={[...billingItems, ...items]} checkingBilling={false} />
+  return billingItems
+}
+
+async function BillingAttention({ items, canPay }: { items: AttentionItem[]; canPay: boolean }) {
+  return <Strip items={[...(await getBillingAttentionItems(canPay)), ...items]} canPay={canPay} checkingBilling={false} />
 }
 
 /**
  * Tasks above the dashboard stats. Enrollment tasks render immediately;
- * failed payments and expiring cards stream in from Stripe.
+ * failed payments and expiring cards stream in from Stripe. Empty when there
+ * are none, so the stats stay at the top of the page.
  */
 export function ParentAttentionStrip({ items, canPay }: { items: AttentionItem[]; canPay: boolean }) {
   return (
-    <Suspense fallback={<Strip items={items} checkingBilling />}>
+    <Suspense fallback={<Strip items={items} canPay={canPay} checkingBilling />}>
       <BillingAttention items={items} canPay={canPay} />
+    </Suspense>
+  )
+}
+
+async function BillingAlerts({ canPay }: { canPay: boolean }) {
+  return <Strip items={await getBillingAttentionItems(canPay)} canPay={canPay} checkingBilling={false} />
+}
+
+/** Only the failed payments and expiring cards, for the billing page. Empty when there are none. */
+export function ParentBillingAlerts({ canPay }: { canPay: boolean }) {
+  return (
+    <Suspense fallback={null}>
+      <BillingAlerts canPay={canPay} />
     </Suspense>
   )
 }

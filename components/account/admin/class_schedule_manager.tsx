@@ -723,7 +723,7 @@ export function ClassScheduleManager({
                           className="h-10"
                         />
                       </label>
-                      <label className="flex items-center gap-2 text-sm">
+                      <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11">
                         <input
                           type="checkbox"
                           checked={draft.isActive}
@@ -855,7 +855,7 @@ export function ClassScheduleManager({
                       />
                     </TableCell>
                     <TableCell>
-                      <label className="flex items-center gap-2 text-sm">
+                      <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11">
                         <input
                           type="checkbox"
                           checked={draft.isActive}
@@ -936,7 +936,7 @@ export function ClassScheduleManager({
                         </Button>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" className="h-8 w-8 p-0">
+                            <Button variant="ghost" size="icon">
                               <span className="sr-only">
                                 Open schedule actions
                               </span>
@@ -1058,7 +1058,7 @@ export function ClassScheduleManager({
                   Requests past this number go on a waitlist.
                 </span>
               </label>
-              <label className="flex items-center gap-2 text-sm">
+              <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11">
                 <input
                   type="checkbox"
                   checked={newScheduleDraft.isActive}

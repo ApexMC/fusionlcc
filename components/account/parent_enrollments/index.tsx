@@ -38,6 +38,7 @@ export function ParentEnrollments({
   athletes,
   classOptions,
   contract,
+  reviewContractFor,
   canPay = true,
   canManage = true,
 }: {
@@ -45,6 +46,8 @@ export function ParentEnrollments({
   classOptions: ClassOption[]
   /** Null when no cheer enrollment needs it, or it could not be loaded. */
   contract: FamilyContract | null
+  /** Opens this cheer enrollment's unsigned contract when the page loads. */
+  reviewContractFor?: string
   /** False for view-only authorized accounts. */
   canPay?: boolean
   /** False for authorized accounts without full access. */
@@ -56,7 +59,14 @@ export function ParentEnrollments({
   const [selectedCheerEnrollment, setSelectedCheerEnrollment] =
     React.useState<CheerEnrollmentDisplayRecord | null>(null)
   const [selectedContractEnrollment, setSelectedContractEnrollment] =
-    React.useState<CheerEnrollmentDisplayRecord | null>(null)
+    React.useState<CheerEnrollmentDisplayRecord | null>(() =>
+      (canManage && reviewContractFor
+        ? athletes.flatMap((athlete) => athlete.cheerEnrollments).find((enrollment) =>
+            enrollment.enrollmentId === reviewContractFor &&
+            !enrollment.contractSigned &&
+            ["approved", "active"].includes(enrollment.status))
+        : null) ?? null
+    )
   // Enrollments signed on this page, with the contract version that was signed.
   const [signedContractVersions, setSignedContractVersions] =
     React.useState<Record<string, string | null>>({})

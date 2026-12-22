@@ -9,7 +9,11 @@ export type AttentionItem = {
   detail: string
   href: string
   actionLabel: string
+  /** Set when the action opens Stripe Checkout. `href` is for families who cannot pay. */
+  checkoutPath?: string
 }
+
+const enrollmentsHref = "/account/family#enrollments"
 
 const closedStatuses = new Set(["denied", "canceled", "cancelled", "withdrawn"])
 
@@ -41,7 +45,7 @@ export function buildEnrollmentAttentionItems(
           tone: "warning",
           title: `Pick a class time for ${athlete.athleteName}`,
           detail: `${enrollment.className} needs a schedule slot before it can continue.`,
-          href: "#enrollments",
+          href: enrollmentsHref,
           actionLabel: "Choose a time",
         })
         continue
@@ -57,7 +61,8 @@ export function buildEnrollmentAttentionItems(
           tone: "warning",
           title: `Complete payment for ${athlete.athleteName}`,
           detail: `${enrollment.className} was approved and is waiting for checkout.`,
-          href: "#enrollments",
+          href: enrollmentsHref,
+          checkoutPath: `/api/enrollments/${enrollment.enrollmentId}/checkout`,
           actionLabel: "Pay now",
         })
       }
@@ -71,7 +76,7 @@ export function buildEnrollmentAttentionItems(
           tone: "warning",
           title: `Pick a practice time for ${athlete.athleteName}`,
           detail: `${enrollment.teamName} needs a practice schedule before it can continue.`,
-          href: "#enrollments",
+          href: enrollmentsHref,
           actionLabel: "Choose a time",
         })
         continue
@@ -90,7 +95,7 @@ export function buildEnrollmentAttentionItems(
             : status === "approved"
               ? `${enrollment.teamName} was approved. Review and sign the contract to continue.`
               : `${enrollment.teamName} still needs a signed contract. Review and sign it.`,
-          href: "#enrollments",
+          href: `/account/family?contract=${encodeURIComponent(enrollment.enrollmentId)}#enrollments`,
           actionLabel: "Review contract",
         })
       } else if (status === "approved" && !enrollment.tuitionSubscriptionId && !enrollment.feeSubscriptionId && !hasSubscription(enrollment.subscriptionStatus)) {
@@ -99,7 +104,8 @@ export function buildEnrollmentAttentionItems(
           tone: "warning",
           title: `Complete cheer payment for ${athlete.athleteName}`,
           detail: `${enrollment.teamName} tuition and fees are ready for checkout.`,
-          href: "#enrollments",
+          href: enrollmentsHref,
+          checkoutPath: `/api/cheer-enrollments/${enrollment.enrollmentId}/checkout`,
           actionLabel: "Pay now",
         })
       }

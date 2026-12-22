@@ -1107,7 +1107,7 @@ export async function selectEnrollmentScheduleSlot({
     }
   }
 
-  revalidatePath("/account")
+  revalidatePath("/account", "layout")
 
   return {
     ok: true,
@@ -1242,7 +1242,7 @@ export async function requestEnrollment({
   }
 
   after(() => sendEnrollmentRequestNotification(enrollmentId, familyUserId, waitlisted))
-  revalidatePath("/account")
+  revalidatePath("/account", "layout")
 
   return {
     ok: true,
@@ -1325,7 +1325,7 @@ export async function cancelEnrollmentRequest(
   }
 
   if (!deletedRows?.length) {
-    revalidatePath("/account")
+    revalidatePath("/account", "layout")
 
     return {
       ok: false,
@@ -1333,7 +1333,7 @@ export async function cancelEnrollmentRequest(
     }
   }
 
-  revalidatePath("/account")
+  revalidatePath("/account", "layout")
 
   return {
     ok: true,

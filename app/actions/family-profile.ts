@@ -24,6 +24,6 @@ export async function updateFamilyProfile(fields: { phone: string; address: stri
   const { data, error } = await admin.from("Parents").update(contact)
     .eq("parent_id", parent.parent_id).eq("user_id", primaryUserId).select("parent_id").single()
   if (error || !data) return { ok: false, message: "Your family profile could not be updated." }
-  revalidatePath("/account")
+  revalidatePath("/account", "layout")
   return { ok: true, message: "Family profile updated." }
 }

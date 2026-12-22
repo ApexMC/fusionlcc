@@ -22,7 +22,7 @@ type PublicClass = {
   slug: string
   description: string | null
   price: number | null
-  durationMinutes: number | null
+  durationLabel: string | null
   imageSrc: string
   imageAlt: string
   scheduleSummary: string | null
@@ -203,6 +203,24 @@ function getScheduleDurationMinutes(schedule: PublicClassScheduleRow) {
   return duration > 0 ? duration : null
 }
 
+/**
+ * How long the class runs, from its current times so it always matches the
+ * schedule parents see. Shows a range when some sessions are longer.
+ */
+function getDurationLabel(row: PublicClassRow, schedules: PublicClassScheduleRow[]) {
+  const lengths = schedules
+    .map(getScheduleDurationMinutes)
+    .filter((minutes): minutes is number => minutes !== null)
+  const minutes = lengths.length
+    ? lengths
+    : [getNumber(row, ["duration_minutes", "duration"]) ?? 0]
+  const shortest = Math.min(...minutes)
+  const longest = Math.max(...minutes)
+
+  if (!longest) return null
+  return shortest === longest ? `${longest} mins` : `${shortest}–${longest} mins`
+}
+
 async function fetchPublicClassRows() {
   const supabase = createAdminClient()
   const { data, error } = await supabase
@@ -368,10 +386,6 @@ function buildPublicClass(
 ): PublicClass {
   const classId = String(row.class_id)
   const className = row.class_name?.trim() || `Class #${classId}`
-  const durationMinutes =
-    getNumber(row, ["duration_minutes", "duration"]) ??
-    schedules.map(getScheduleDurationMinutes).find(Boolean) ??
-    null
 
   return {
     classId,
@@ -382,7 +396,7 @@ function buildPublicClass(
       getText(row, ["description", "public_description", "class_description"]) ??
       "A skill-building class focused on safe progressions, confidence, and strong technique.",
     price: getClassPrice(row),
-    durationMinutes,
+    durationLabel: getDurationLabel(row, schedules),
     imageSrc: getClassImageSrc(row, classId),
     imageAlt: getText(row, ["image_alt", "alt_text"]) ?? className,
     scheduleSummary,

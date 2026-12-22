@@ -386,7 +386,7 @@ async function sendCheerApprovalEmail(
 }
 
 function revalidateEnrollmentPages() {
-  revalidatePath("/account")
+  revalidatePath("/account", "layout")
   revalidatePath("/account/admin/enrollments")
   revalidatePath("/account/admin/contract")
   revalidatePath("/competitive-cheer/request-tryout")

@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import type { AdminHomeData } from "@/lib/account/data/admin-home"
 import { getDateTimeInTimeZone, organizationTimeZone, parseDateKeyParts } from "@/lib/date_keys"
 import { formatLocalTime } from "@/lib/local_time"
+import { cn } from "@/lib/utils"
 
 function formatDateKeyLabel(dateKey: string) {
   const parts = parseDateKeyParts(dateKey)
@@ -67,7 +68,10 @@ export function TodayPanel({
                     <div className="min-w-0">
                       <Link
                         href={`/account/admin/sessions?kind=${session.program}&session=${encodeURIComponent(session.sessionId)}`}
-                        className={session.canceled ? "font-medium text-muted-foreground line-through" : "font-medium hover:underline"}
+                        className={cn(
+                          "inline-flex items-center font-medium pointer-coarse:min-h-11",
+                          session.canceled ? "text-muted-foreground line-through" : "hover:underline"
+                        )}
                       >
                         {session.name}
                       </Link>

@@ -280,18 +280,25 @@ export default async function CompetitiveCheer() {
           </div>
 
           <div className="flex flex-col justify-center gap-3 sm:flex-row lg:flex-col">
+            {/* While tryouts are closed, lead with what families can do now. */}
             <Link
-              href="/competitive-cheer/request-tryout"
+              href="/classes"
               className="inline-flex items-center justify-center gap-2 rounded-full bg-purple-500 px-6 py-3 font-bold text-white transition hover:bg-purple-600 focus:outline-none focus:ring-2 focus:ring-purple-300"
             >
-              Request Tryout
+              View Tumbling Classes
               <ArrowRight className="size-4" />
             </Link>
             <Link
-              href="/classes"
+              href="/contact"
               className="inline-flex items-center justify-center rounded-full border border-zinc-300 px-6 py-3 font-bold text-zinc-900 transition hover:bg-zinc-100 focus:outline-none focus:ring-2 focus:ring-purple-300 dark:border-zinc-700 dark:text-zinc-100 dark:hover:bg-zinc-800"
             >
-              View Tumbling Classes
+              Ask About Tryouts
+            </Link>
+            <Link
+              href="/competitive-cheer/request-tryout"
+              className="inline-flex min-h-11 items-center justify-center px-6 text-sm text-zinc-600 underline underline-offset-4 transition hover:text-zinc-900 focus:outline-none focus:ring-2 focus:ring-purple-300 dark:text-zinc-400 dark:hover:text-zinc-100"
+            >
+              Request a tryout anyway
             </Link>
           </div>
         </div>

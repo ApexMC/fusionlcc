@@ -42,7 +42,7 @@ export async function RevenueSection() {
   )
 
   return (
-    <section id="revenue" className="w-full scroll-mt-24 space-y-4" aria-labelledby="revenue-title">
+    <section id="revenue" className="w-full scroll-mt-36 space-y-4" aria-labelledby="revenue-title">
       <div>
         <h2 id="revenue-title" className="text-xl font-semibold">Revenue</h2>
         <p className="mt-1 text-sm text-muted-foreground">

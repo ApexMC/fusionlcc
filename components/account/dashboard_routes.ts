@@ -3,6 +3,7 @@ import {
   CalendarDays,
   ClipboardCheck,
   Clock,
+  CreditCard,
   FileSignature,
   History,
   Megaphone,
@@ -37,6 +38,12 @@ export const adminDashboardRoutes = {
     description: "Approve, deny, and manage athlete enrollment requests.",
     href: "/account/admin/enrollments",
     icon: Users,
+  },
+  billing: {
+    title: "Billing",
+    description: "Maintain billing setup, program type, and Stripe pricing.",
+    href: "/account/admin/billing",
+    icon: CreditCard,
   },
   contract: {
     title: "Cheer Contract",

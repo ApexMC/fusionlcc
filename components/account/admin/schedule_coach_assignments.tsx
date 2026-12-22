@@ -82,7 +82,7 @@ export function ScheduleCoachAssignments({
                   type="button"
                   aria-pressed={program === value}
                   onClick={() => setProgram(value)}
-                  className="rounded-full border px-3 py-1 text-sm aria-pressed:bg-foreground aria-pressed:text-background"
+                  className="rounded-full border px-3 py-1 text-sm pointer-coarse:min-h-11 pointer-coarse:px-4 aria-pressed:bg-foreground aria-pressed:text-background"
                 >
                   {value === "all" ? "All" : value === "class" ? "Classes" : "Cheer"}
                 </button>
@@ -113,7 +113,7 @@ export function ScheduleCoachAssignments({
                             type="button"
                             disabled={busy}
                             onClick={() => update(schedule, coachUserId, false)}
-                            className="rounded-full p-0.5 hover:bg-background disabled:opacity-50"
+                            className="inline-flex items-center justify-center rounded-full p-0.5 hover:bg-background disabled:opacity-50 pointer-coarse:size-11"
                             aria-label={`Remove ${coachNames.get(coachUserId) ?? "coach"} from ${schedule.name} ${schedule.timeLabel}`}
                           >
                             <X className="size-3.5" />

@@ -3,7 +3,6 @@ import { CircleAlert, Minus } from "lucide-react";
 import Link from "next/link";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { SectionLink } from "@/components/navigation/section-link";
 import { jsonLdScript, pageMetadata } from "@/lib/site";
 
 export const metadata: Metadata = pageMetadata({
@@ -46,8 +45,8 @@ const faqs: FAQ[] = [
     question: "How do I manage my subscriptions?",
     important: true,
     answerText:
-      "You can manage your subscriptions in the Subscriptions & Payments section of your account dashboard. From there, you can cancel active subscriptions, view invoices, and update saved payment methods.",
-    answer: <span>You can manage your subscriptions in the Subscriptions &amp; Payments section of your <SectionLink className="text-purple-400" href="/account#billing">account dashboard</SectionLink>. From there, you can cancel active subscriptions, view invoices, and update saved payment methods.</span>,
+      "You can manage your subscriptions on the Billing page of your account. From there, you can cancel active subscriptions, view invoices, and update saved payment methods.",
+    answer: <span>You can manage your subscriptions on the <Link className="text-purple-400" href="/account/billing">Billing page</Link> of your account. From there, you can cancel active subscriptions, view invoices, and update saved payment methods.</span>,
   },
   {
     question: "Is there a dress code for athletes?",
@@ -67,8 +66,8 @@ const faqs: FAQ[] = [
   {
     question: "What if my child misses a class?",
     answerText:
-      "If your child misses a class for any reason, they are welcome to attend any make-up class at their level at any time in the current schedule. If you know your child will miss a class in advance, please notify us as soon as possible so we can find the next available make-up class for them.",
-    answer: <span>If your child misses a class for any reason, they are welcome to attend any make-up class at their level at any time in the current schedule. If you know your child will miss a class in advance, please <Link className="text-purple-400" href="/contact">notify</Link> us as soon as possible so we can find the next available make-up class for them.</span>,
+      "If your child misses a class for any reason, they are welcome to attend any make-up class at their level at any time in the current schedule. If you know your child will miss a class in advance, please report the absence from the Schedule page of your account as soon as possible: tap the class, then report the absence. We can then help you find the next available make-up class.",
+    answer: <span>If your child misses a class for any reason, they are welcome to attend any make-up class at their level at any time in the current schedule. If you know your child will miss a class in advance, please report the absence from the <Link className="text-purple-400" href="/account/calendar">Schedule page</Link> of your account as soon as possible: tap the class, then report the absence. We can then help you find the next available make-up class.</span>,
   },
 ];
 

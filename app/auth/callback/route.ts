@@ -2,6 +2,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 
 import createClient from "@/lib/supabase/server";
+import { getSafeReturnPath, RETURN_PATH_COOKIE } from "@/lib/return-path";
+
+const RESET_PASSWORD_PATH = "/reset-password";
 
 const supportedEmailOtpTypes = [
   "signup",
@@ -20,35 +23,24 @@ function isSupportedEmailOtpType(
   return supportedEmailOtpTypes.some((type) => type === value);
 }
 
-function getSafeRedirectPath(value: string | null, requestUrl: string) {
-  if (!value || !value.startsWith("/")) {
-    return "/login";
-  }
-
-  // Resolve the path the same way the redirect will, so tricks such as
-  // "//host" or "/\host" cannot send the user to another origin.
-  const origin = new URL(requestUrl).origin;
-  const resolved = new URL(value, origin);
-
-  if (resolved.origin !== origin) {
-    return "/login";
-  }
-
-  return `${resolved.pathname}${resolved.search}${resolved.hash}`;
-}
-
 export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get("code");
   const tokenHash = request.nextUrl.searchParams.get("token_hash");
   const type = request.nextUrl.searchParams.get("type");
-  const next = getSafeRedirectPath(
-    request.nextUrl.searchParams.get("next"),
-    request.url
+  // "/login" and unsafe paths come back as null.
+  const next = getSafeReturnPath(request.nextUrl.searchParams.get("next"));
+  const isPasswordReset = next === RESET_PASSWORD_PATH;
+  const rememberedPath = getSafeReturnPath(
+    request.cookies.get(RETURN_PATH_COOKIE)?.value
   );
+  // A working link also signs the person in, so skip the login page: go back
+  // to what they were doing before they signed up, or to their account.
+  const signedInPath =
+    next && !isPasswordReset ? next : (rememberedPath ?? "/account");
   const supabase = await createClient();
 
   let error = null;
-  let destination = next;
+  let destination = isPasswordReset ? RESET_PASSWORD_PATH : signedInPath;
 
   if (code) {
     const result = await supabase.auth.exchangeCodeForSession(code);
@@ -59,25 +51,33 @@ export async function GET(request: NextRequest) {
       type,
     }));
 
-    if (!error) {
-      // Invited staff choose their password the same way a reset does.
-      destination =
-        type === "recovery" || type === "invite"
-          ? "/reset-password"
-          : next === "/reset-password"
-            ? "/login"
-            : next;
-    }
+    // Invited staff choose their password the same way a reset does.
+    destination =
+      type === "recovery" || type === "invite"
+        ? RESET_PASSWORD_PATH
+        : signedInPath;
   } else {
     error = new Error("The authentication link is invalid.");
   }
 
   if (error) {
-    const errorPath = next === "/reset-password" ? next : "/login";
-    const errorUrl = new URL(errorPath, request.url);
+    const errorUrl = new URL(
+      isPasswordReset ? RESET_PASSWORD_PATH : "/login",
+      request.url
+    );
     errorUrl.searchParams.set("error", "invalid_link");
+    if (!isPasswordReset && rememberedPath) {
+      errorUrl.searchParams.set("next", rememberedPath);
+    }
     return NextResponse.redirect(errorUrl);
   }
 
-  return NextResponse.redirect(new URL(destination, request.url));
+  const response = NextResponse.redirect(new URL(destination, request.url));
+  if (rememberedPath && destination === rememberedPath) {
+    response.cookies.set(RETURN_PATH_COOKIE, "", {
+      path: "/auth/callback",
+      maxAge: 0,
+    });
+  }
+  return response;
 }

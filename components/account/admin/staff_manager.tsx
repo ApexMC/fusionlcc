@@ -181,7 +181,7 @@ export function StaffManager({ accounts }: { accounts: CoachAccount[] }) {
                 <Label htmlFor="staff-phone">Phone (optional)</Label>
                 <Input id="staff-phone" name="phone" type="tel" autoComplete="off" />
               </div>
-              <label className="flex items-center gap-2 text-sm">
+              <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11">
                 <input
                   type="checkbox"
                   className="size-4 accent-primary"

@@ -86,7 +86,7 @@ async function deleteAthleteAction(athleteId: string): Promise<ActionResult> {
     }
   }
 
-  revalidatePath("/account")
+  revalidatePath("/account", "layout")
 
   return {
     ok: true,

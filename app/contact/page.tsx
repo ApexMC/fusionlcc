@@ -1,3 +1,4 @@
+import { ContactDetails } from "@/components/contact_details";
 import ContactForm from "@/components/team/contact_form";
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/site";
@@ -16,6 +17,7 @@ export default function ContactPage() {
         <h1 className="text-3xl text-center font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
           Contact Us
         </h1>
+        <ContactDetails />
         <ContactForm />
       </section>
     </main>

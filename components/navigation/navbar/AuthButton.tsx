@@ -15,7 +15,7 @@ type AccountRoleResponse = {
 export default function AuthButton() {
   const [user, setUser] = useState<User | null>(null);
   const [showTimeClock, setShowTimeClock] = useState(false);
-  const [showCalendar, setShowCalendar] = useState(false);
+  const [showFamilyPages, setShowFamilyPages] = useState(false);
   const [requiresEnrollmentSelection, setRequiresEnrollmentSelection] =
     useState(false);
   const supabase = useMemo(() => createClient(), []);
@@ -35,7 +35,7 @@ export default function AuthButton() {
         loadedUserId = null;
         if (mounted) {
           setShowTimeClock(false);
-          setShowCalendar(false);
+          setShowFamilyPages(false);
           setRequiresEnrollmentSelection(false);
         }
         return;
@@ -65,7 +65,7 @@ export default function AuthButton() {
         if (mounted && activeRequest === request) {
           loadedUserId = data ? nextUser.id : null;
           setShowTimeClock(Boolean(data?.isStaff));
-          setShowCalendar(Boolean(data?.isParent));
+          setShowFamilyPages(Boolean(data?.isParent));
           setRequiresEnrollmentSelection(
             Boolean(data?.requiresEnrollmentSelection)
           );
@@ -74,7 +74,7 @@ export default function AuthButton() {
         if (mounted && activeRequest === request && !request.controller.signal.aborted) {
           loadedUserId = null;
           setShowTimeClock(false);
-          setShowCalendar(false);
+          setShowFamilyPages(false);
           setRequiresEnrollmentSelection(false);
         }
       } finally {
@@ -89,7 +89,7 @@ export default function AuthButton() {
 
       if (currentUser?.id !== nextUser?.id) {
         setShowTimeClock(false);
-        setShowCalendar(false);
+        setShowFamilyPages(false);
         setRequiresEnrollmentSelection(false);
       }
       currentUser = nextUser;
@@ -121,7 +121,7 @@ export default function AuthButton() {
     <ProfileButton
       user={user}
       showTimeClock={showTimeClock}
-      showCalendar={showCalendar}
+      showFamilyPages={showFamilyPages}
       requiresEnrollmentSelection={requiresEnrollmentSelection}
     />
   ) : (

@@ -6,6 +6,7 @@ import { CalendarPlus, Copy, Loader2, RefreshCw, UserRoundX, Users } from "lucid
 
 import { reportAbsence, withdrawAbsence } from "@/app/actions/absences"
 import { getCalendarFeedLink, resetCalendarFeedLink } from "@/app/actions/calendar-feed"
+import { SessionList } from "@/components/classes/session_list"
 import MonthlyCalendar from "@/components/classes/monthly_calendar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -21,11 +22,12 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/components/ui/toast"
-import type { CalendarSession, CalendarSessionAthlete } from "@/lib/calendar"
+import { getUpcomingSchedule, type CalendarSession, type CalendarSessionAthlete } from "@/lib/calendar"
 import type { PublicDeadPeriod } from "@/lib/classes/data"
 import { cn } from "@/lib/utils"
 
 const allAthletes = "all"
+const listPageSize = 10
 
 function isCanceled(session: CalendarSession) {
   return ["canceled", "cancelled"].includes(session.status.trim().toLowerCase())
@@ -329,6 +331,7 @@ export function ParentCalendar({
   const [athleteId, setAthleteId] = React.useState(allAthletes)
   const [selectedSessionId, setSelectedSessionId] = React.useState<string | null>(null)
   const [subscribeOpen, setSubscribeOpen] = React.useState(false)
+  const [listLength, setListLength] = React.useState(listPageSize)
 
   const athletes = React.useMemo(() => {
     const byId = new Map<string, string>()
@@ -346,6 +349,11 @@ export function ParentCalendar({
       return filtered ? [filtered] : []
     }),
     [sessions, athleteId]
+  )
+
+  const upcoming = React.useMemo(
+    () => getUpcomingSchedule(visibleSessions, deadPeriods, todayDateKey, daysAhead),
+    [visibleSessions, deadPeriods, todayDateKey, daysAhead]
   )
 
   const selectedSession = selectedSessionId
@@ -383,15 +391,42 @@ export function ParentCalendar({
 
   return (
     <>
-      <MonthlyCalendar
-        sessions={visibleSessions}
-        deadPeriods={deadPeriods}
-        todayDateKey={todayDateKey}
-        daysAhead={daysAhead}
-        personal
-        toolbar={toolbar}
-        onSessionSelect={(session) => setSelectedSessionId(session.sessionId)}
-      />
+      {/* The month grid needs about 840px, so smaller screens get a list. */}
+      <div className="space-y-4 lg:hidden">
+        {toolbar}
+        {upcoming.length ? (
+          <SessionList
+            entries={upcoming.slice(0, listLength)}
+            todayDateKey={todayDateKey}
+            onSelect={(session) => setSelectedSessionId(session.sessionId)}
+          />
+        ) : (
+          <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+            No sessions are scheduled for your athletes in this window.
+          </p>
+        )}
+        {upcoming.length > listLength ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 w-full"
+            onClick={() => setListLength((length) => length + listPageSize)}
+          >
+            Show more
+          </Button>
+        ) : null}
+      </div>
+      <div className="hidden lg:block">
+        <MonthlyCalendar
+          sessions={visibleSessions}
+          deadPeriods={deadPeriods}
+          todayDateKey={todayDateKey}
+          daysAhead={daysAhead}
+          personal
+          toolbar={toolbar}
+          onSessionSelect={(session) => setSelectedSessionId(session.sessionId)}
+        />
+      </div>
       <SessionDialog
         key={selectedSessionId ?? "none"}
         session={selectedSession}

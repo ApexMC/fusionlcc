@@ -1,6 +1,8 @@
 import { createServerClient } from "@supabase/ssr"
 import { NextResponse, type NextRequest } from "next/server"
 
+import { RETURN_PATH_HEADER } from "@/lib/return-path"
+
 // Server Components cannot write cookies, so a session refreshed while
 // rendering a page is never saved. The proxy runs before every page and
 // route, refreshes an expired Supabase session, and writes the new auth
@@ -8,6 +10,13 @@ import { NextResponse, type NextRequest } from "next/server"
 // browser). It only keeps the session fresh: page-level guards still decide
 // who may see what.
 export async function proxy(request: NextRequest) {
+  // Server Components cannot see their own address, so pass it along for
+  // redirectToLogin(). Always set it here, so a visitor cannot supply one.
+  request.headers.set(
+    RETURN_PATH_HEADER,
+    `${request.nextUrl.pathname}${request.nextUrl.search}`
+  )
+
   let response = NextResponse.next({ request })
 
   const supabase = createServerClient(

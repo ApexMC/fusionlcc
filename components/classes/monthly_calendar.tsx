@@ -476,8 +476,7 @@ export default function MonthlyCalendar({
 
       <p className="mt-4 text-center text-xs text-zinc-500 dark:text-zinc-400">
         Dead periods appear as connected “{personal ? "No programs" : "No classes"}” bands across every
-        affected day. Canceled sessions and their makeup sessions remain visible.
-        <span className="md:hidden"> Scroll horizontally to see the full week on smaller screens.</span> 
+        affected day. Canceled sessions and their makeup sessions remain visible. 
       </p>
     </section>
   )

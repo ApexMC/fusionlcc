@@ -27,16 +27,47 @@ export async function getScheduleCapacity(scheduleId: string): Promise<ScheduleC
   const capacity = data?.capacity ?? null
   if (!capacity) return { capacity: null, enrolled: 0, full: false }
 
-  const { count, error: countError } = await supabase
+  const enrolled = await countEnrolled(scheduleId)
+  return { capacity, enrolled, full: enrolled >= capacity }
+}
+
+async function countEnrolled(scheduleId: string) {
+  const { count, error } = await createAdminClient()
     .from("Enrollments")
     .select("enrollment_id", { count: "exact", head: true })
     .eq("schedule_id", scheduleId)
     .in("status", ["approved", "active"])
 
-  if (countError) throw new Error(countError.message)
+  if (error) throw new Error(error.message)
 
-  const enrolled = count ?? 0
-  return { capacity, enrolled, full: enrolled >= capacity }
+  return count ?? 0
+}
+
+/** Which of these class schedules are full, by the same rule a request uses. */
+export async function getFullScheduleIds(scheduleIds: string[]): Promise<Set<string>> {
+  if (!scheduleIds.length) return new Set()
+
+  const { data, error } = await createAdminClient()
+    .from("ClassSchedules")
+    .select("schedule_id,capacity")
+    .in("schedule_id", scheduleIds)
+    .gt("capacity", 0)
+
+  if (error) {
+    // Before the capacity migration, schedules have no limit.
+    if (isMissingSchemaError(error)) return new Set()
+    throw new Error(error.message)
+  }
+
+  const limited = (data ?? []) as Array<{ schedule_id: string | number; capacity: number }>
+  const full = await Promise.all(
+    limited.map(async (row) => {
+      const scheduleId = String(row.schedule_id)
+      return (await countEnrolled(scheduleId)) >= row.capacity ? [scheduleId] : []
+    })
+  )
+
+  return new Set(full.flat())
 }
 
 /** Marks or clears a pending request's waitlist flag; a no-op before the migration. */

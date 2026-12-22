@@ -356,7 +356,7 @@ export function CheerScheduleManager({
                         />
                       </label>
                     </div>
-                    <label className="flex items-center gap-2 text-sm">
+                    <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11">
                       <input
                         type="checkbox"
                         checked={draft.isActive}
@@ -479,7 +479,7 @@ export function CheerScheduleManager({
                       />
                     </TableCell>
                     <TableCell>
-                      <label className="flex items-center gap-2 text-sm">
+                      <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11">
                         <input
                           type="checkbox"
                           checked={draft.isActive}
@@ -513,7 +513,7 @@ export function CheerScheduleManager({
                             <Button
                               type="button"
                               variant="ghost"
-                              className="h-8 w-8 p-0"
+                              size="icon"
                             >
                               <span className="sr-only">
                                 Open cheer schedule actions
@@ -605,7 +605,7 @@ export function CheerScheduleManager({
                   />
                 </label>
               </div>
-              <label className="flex items-center gap-2 text-sm">
+              <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11">
                 <input
                   type="checkbox"
                   checked={newScheduleDraft.isActive}
