@@ -207,7 +207,7 @@ export async function getOpenInvoices(customerIds: string[]) {
   return lists.flat().sort((first, second) => first.created - second.created)
 }
 
-export type CustomerFamily = { parentId: string; name: string }
+export type CustomerFamily = { parentId: string; name: string; email: string | null }
 
 /**
  * Which family each Stripe customer belongs to: the parent's own customer, or
@@ -232,6 +232,7 @@ export async function getFamiliesByCustomerId(customerIds: string[]): Promise<Ma
   const familyOf = (parent: ParentRow): CustomerFamily => ({
     parentId: String(parent.parent_id),
     name: [parent.first_name, parent.last_name].filter(Boolean).join(" ") || parent.email || `Family #${parent.parent_id}`,
+    email: parent.email,
   })
 
   for (const parent of (parentsByCustomer.data ?? []) as ParentRow[]) {

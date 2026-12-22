@@ -1,5 +1,6 @@
 import "server-only"
 
+import { ENROLLED_STATUSES } from "@/lib/account/parent-enrollments"
 import { isMissingSchemaError } from "@/lib/account/schema-errors"
 import { createAdminClient } from "@/lib/supabase/admin"
 
@@ -9,7 +10,7 @@ export type ScheduleCapacity = {
   full: boolean
 }
 
-/** Enrolled (approved or active) athletes against a class schedule's limit. */
+/** Enrolled athletes, including overdue ones, against a class schedule's limit. */
 export async function getScheduleCapacity(scheduleId: string): Promise<ScheduleCapacity> {
   const supabase = createAdminClient()
   const { data, error } = await supabase
@@ -36,7 +37,7 @@ async function countEnrolled(scheduleId: string) {
     .from("Enrollments")
     .select("enrollment_id", { count: "exact", head: true })
     .eq("schedule_id", scheduleId)
-    .in("status", ["approved", "active"])
+    .in("status", ENROLLED_STATUSES)
 
   if (error) throw new Error(error.message)
 

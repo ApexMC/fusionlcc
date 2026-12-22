@@ -3,6 +3,7 @@ import "server-only"
 import { getCalendarDateRange } from "@/lib/calendar"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { fetchAllRows, isSchemaCompatibilityError } from "@/lib/account/pagination"
+import { OPEN_ENROLLMENT_STATUSES } from "@/lib/account/parent-enrollments"
 import type { AthleteRecord, CheerEnrollmentRecord, CheerTeamRecord, ClassRecord, DeadPeriodRecord, EnrollmentRecord, ParentRecord } from "@/lib/account/types"
 import { cheerEnrollmentSelect, enrollmentSelectBase, enrollmentSelectWithPayments, type CheerScheduleRow, type CheerSessionRow, type ClassScheduleRow, type ClassSessionAttendanceRow, type ClassSessionRow, type DeadPeriodRow, type ScheduleSeasonRow } from "@/lib/account/data/shared"
 
@@ -103,7 +104,7 @@ export async function fetchBlockedClassEnrollmentAthleteIds(athleteIds: string[]
     .from("Enrollments")
     .select("athlete_id")
     .in("athlete_id", athleteIds)
-    .in("status", ["pending", "approved", "active"])
+    .in("status", OPEN_ENROLLMENT_STATUSES)
 
   if (error) {
     throw new Error(error.message)
@@ -130,7 +131,7 @@ export async function fetchBlockedCheerEnrollments(athleteIds: string[]) {
     .from("CheerEnrollments")
     .select("athlete_id,team_id")
     .in("athlete_id", athleteIds)
-    .in("status", ["pending", "approved", "active"])
+    .in("status", OPEN_ENROLLMENT_STATUSES)
 
   if (error) {
     throw new Error(error.message)

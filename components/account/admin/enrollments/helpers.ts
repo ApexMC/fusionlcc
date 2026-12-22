@@ -6,6 +6,27 @@ import type {
 
 export const statuses = ["all", "pending", "approved", "active", "denied", "canceled"] as const
 
+/** Stripe sets "inactive" while a payment is overdue; staff can filter by it but not choose it. */
+export const statusFilters = ["all", "pending", "approved", "active", "inactive", "denied", "canceled"] as const
+
+export type StatusFilter = (typeof statusFilters)[number]
+
+export const statusFilterOptions = statusFilters.map((option) => ({
+  value: option,
+  label: option === "all" ? "All statuses" : option === "inactive" ? "inactive (overdue)" : option,
+}))
+
+/** Statuses staff can set, plus the current one when only Stripe sets it. */
+export function getStatusOptions(currentStatus: string) {
+  const options: { value: string; label: string; disabled?: boolean }[] = statuses
+    .filter((option) => option !== "all")
+    .map((option) => ({ value: option, label: option }))
+
+  return options.some((option) => option.value === currentStatus)
+    ? options
+    : [{ value: currentStatus, label: currentStatus, disabled: true }, ...options]
+}
+
 export type CreateEnrollmentDraft = {
   athleteId: string
   parentId: string | null

@@ -173,18 +173,37 @@ async function handleSubscriptionEvent(
   })
 }
 
+/** Null when the invoice says nothing about payment, such as a voided one. */
+function getInvoicePaymentStatus(invoice: Stripe.Invoice) {
+  if (invoice.status === "paid") {
+    return "paid"
+  }
+
+  return invoice.status === "open" || invoice.status === "uncollectible"
+    ? "payment_failed"
+    : null
+}
+
 async function handleInvoiceEvent(
-  invoice: Stripe.Invoice,
-  paymentStatus: "paid" | "payment_failed",
+  eventInvoice: Stripe.Invoice,
   eventType: Stripe.Event.Type
 ) {
-  const subscriptionId = getInvoiceSubscriptionId(invoice)
+  if (!getInvoiceSubscriptionId(eventInvoice)) {
+    return
+  }
+
+  // Events can arrive late or be retried, so a failed attempt may since have
+  // been paid. Read the invoice's current state instead of trusting the event.
+  const stripe = getStripe()
+  const invoice = await stripe.invoices.retrieve(eventInvoice.id)
+  const paymentStatus = getInvoicePaymentStatus(invoice)
+  const subscriptionId =
+    getInvoiceSubscriptionId(invoice) ?? getInvoiceSubscriptionId(eventInvoice)
 
   if (!subscriptionId) {
     return
   }
 
-  const stripe = getStripe()
   const subscription = await stripe.subscriptions.retrieve(subscriptionId)
   const cheerEnrollmentId =
     subscription.metadata?.cheer_enrollment_id ??
@@ -215,10 +234,12 @@ async function handleInvoiceEvent(
     return
   }
 
-  await updatePaymentStatusBySubscription({
-    subscriptionId,
-    paymentStatus,
-  })
+  if (paymentStatus) {
+    await updatePaymentStatusBySubscription({
+      subscriptionId,
+      paymentStatus,
+    })
+  }
 }
 
 export async function POST(request: Request) {
@@ -268,16 +289,9 @@ export async function POST(request: Request) {
         )
         break
       case "invoice.payment_succeeded":
-        await handleInvoiceEvent(
-          event.data.object as Stripe.Invoice,
-          "paid",
-          event.type
-        )
-        break
       case "invoice.payment_failed":
         await handleInvoiceEvent(
           event.data.object as Stripe.Invoice,
-          "payment_failed",
           event.type
         )
         break

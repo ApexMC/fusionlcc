@@ -1,6 +1,7 @@
 import "server-only"
 
 import { getAccountSession, requireAdminSession, requireStaffSession } from "@/lib/account/auth"
+import { rosterEnrollmentStatuses } from "@/lib/account/data/shared"
 import { DatabaseReadError, fetchAllRows } from "@/lib/account/pagination"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getDateKey, getDateKeyInTimeZone, parseDateKeyParts } from "@/lib/date_keys"
@@ -59,7 +60,7 @@ function enrollments(rows: EnrollmentRow[]): AttendanceEnrollment[] {
   return rows.filter((row) => row.athlete_id != null).map((row) => ({
     id: String(row.enrollment_id), athleteId: String(row.athlete_id),
     programId: String(row.team_id ?? row.class_id ?? ""), scheduleId: row.schedule_id == null ? null : String(row.schedule_id),
-    active: !row.selection_required && ["approved", "active"].includes(row.status?.toLowerCase()), startsOn: createdDate(row.enrolled_at ?? row.created_at),
+    active: !row.selection_required && rosterEnrollmentStatuses.has(row.status?.toLowerCase() ?? ""), startsOn: createdDate(row.enrolled_at ?? row.created_at),
   }))
 }
 function saved(rows: AttendanceRow[]): SavedAttendance[] {

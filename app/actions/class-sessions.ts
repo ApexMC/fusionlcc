@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache"
 
 import { parseDateKeyParts } from "@/lib/date_keys"
 import { getAccountSession, requireAdminSession } from "@/lib/account/auth"
+import { ENROLLED_STATUSES } from "@/lib/account/parent-enrollments"
 import { getParentEmailAddress, sendContactEmail } from "@/lib/contact/email"
 import { classCancellationMessage } from "@/lib/contact/messages"
 import {
@@ -79,8 +80,6 @@ type AthleteRow = {
 type EnrollmentRow = {
   Athletes?: AthleteRow | AthleteRow[] | null
 }
-
-const rosterEnrollmentStatuses = ["approved", "active"] as const
 
 function firstRelation<T>(value: T | T[] | null | undefined) {
   return Array.isArray(value) ? value[0] : value
@@ -225,7 +224,7 @@ async function getCancellationNoticeContext(
         `
       )
       .eq("schedule_id", scheduleId)
-      .in("status", [...rosterEnrollmentStatuses])
+      .in("status", ENROLLED_STATUSES)
 
     if (enrollmentError) {
       return {

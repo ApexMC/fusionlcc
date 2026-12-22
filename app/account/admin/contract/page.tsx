@@ -17,9 +17,9 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { getAdminCheerEnrollments } from "@/lib/account/data"
 import { fetchCheerEnrollments } from "@/lib/account/data/fetchers"
-import { rosterEnrollmentStatuses } from "@/lib/account/data/shared"
 import { fetchCoachProfiles } from "@/lib/account/data/time-clock"
 import {
+  contractEnrollmentStatuses,
   contractMigrationNotice,
   getContractSignatures,
   getContractVersion,
@@ -68,7 +68,7 @@ async function getSignatureRows(versions: ContractVersionSummary[]): Promise<Con
       parentName: enrollment.parentName,
       teamName: enrollment.teamName,
       status: enrollment.status,
-      open: rosterEnrollmentStatuses.has(enrollment.status.trim().toLowerCase()),
+      open: contractEnrollmentStatuses.has(enrollment.status.trim().toLowerCase()),
       signed: enrollment.contractSigned,
       signature: byEnrollment.get(enrollment.enrollmentId) ?? null,
     }))
@@ -147,7 +147,7 @@ export default async function AdminContractPage({
     getPublishedContract(),
     versionId ? getContractVersion(versionId) : null,
     getContractVersions(),
-    fetchCheerEnrollments({ statuses: Array.from(rosterEnrollmentStatuses) }),
+    fetchCheerEnrollments({ statuses: Array.from(contractEnrollmentStatuses) }),
   ])
   if (versionId && !selected) notFound()
 

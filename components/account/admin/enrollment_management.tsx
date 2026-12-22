@@ -12,7 +12,7 @@ import { useRouter } from "next/navigation"
 
 import { updateEnrollmentAdminStatus } from "@/app/actions/enrollments"
 import { CreateEnrollmentDialog } from "@/components/account/admin/enrollments/create_enrollment_dialog"
-import { matchesSearch, statuses } from "@/components/account/admin/enrollments/helpers"
+import { getStatusOptions, matchesSearch, statusFilterOptions, type StatusFilter } from "@/components/account/admin/enrollments/helpers"
 import { ReassignEnrollmentDialog } from "@/components/account/admin/enrollments/reassign_enrollment_dialog"
 import { EnrollmentStatusBadge } from "@/components/account/enrollment_status_badge"
 import {
@@ -61,7 +61,7 @@ export function EnrollmentManagement({
   schedules: ClassScheduleDisplayRecord[]
 }) {
   const [query, setQuery] = React.useState("")
-  const [status, setStatus] = React.useState<(typeof statuses)[number]>("all")
+  const [status, setStatus] = React.useState<StatusFilter>("all")
   const [busyId, setBusyId] = React.useState<string | null>(null)
   const [expandedPendingEnrollmentId, setExpandedPendingEnrollmentId] =
     React.useState<string | null>(null)
@@ -217,12 +217,9 @@ export function EnrollmentManagement({
                 <SmartSelect
                   value={status}
                   onValueChange={(value) =>
-                    setStatus(value as (typeof statuses)[number])
+                    setStatus(value as StatusFilter)
                   }
-                  options={statuses.map((option) => ({
-                    value: option,
-                    label: option === "all" ? "All statuses" : option,
-                  }))}
+                  options={statusFilterOptions}
                   className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
                 />
               </label>
@@ -583,12 +580,7 @@ export function EnrollmentManagement({
                               onValueChange={(value) =>
                                 requestStatusChange(enrollment, value)
                               }
-                              options={statuses
-                                .filter((option) => option !== "all")
-                                .map((option) => ({
-                                  value: option,
-                                  label: option,
-                                }))}
+                              options={getStatusOptions(enrollment.status)}
                               className="h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 text-base"
                             />
                             {busyId === enrollment.enrollmentId ? (
@@ -698,12 +690,7 @@ export function EnrollmentManagement({
                             onValueChange={(value) =>
                               requestStatusChange(enrollment, value)
                             }
-                            options={statuses
-                              .filter((option) => option !== "all")
-                              .map((option) => ({
-                                value: option,
-                                label: option,
-                              }))}
+                            options={getStatusOptions(enrollment.status)}
                             className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
                           />
                           {busyId === enrollment.enrollmentId ? (

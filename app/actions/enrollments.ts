@@ -9,7 +9,8 @@ import { getScheduleCapacity, setEnrollmentWaitlisted } from "@/lib/account/capa
 import { clearEndedClassBilling } from "@/lib/account/payments"
 import { expireOpenCheckouts, isClosedEnrollment } from "@/lib/account/subscription-state"
 import { getAccountSession, getParentForUser, requireAdminSession, familyPermissionMessages, hasFamilyPermission } from "@/lib/account/auth"
-import { CLASS_PAYMENT_WAIVER_CHEER_STATUSES } from "@/lib/account/parent-enrollments"
+import { getMovedClassDiscounts } from "@/lib/account/class-discounts"
+import { CLASS_PAYMENT_WAIVER_CHEER_STATUSES, OPEN_ENROLLMENT_STATUSES } from "@/lib/account/parent-enrollments"
 import { getParentEmailAddress, sendContactEmail } from "@/lib/contact/email"
 import { enrollmentDecisionMessage, enrollmentRequestMessage } from "@/lib/contact/messages"
 import { BLOCKED_ENROLLMENT_MESSAGE } from "@/lib/enrollments"
@@ -289,7 +290,8 @@ async function updateStripeSubscriptionForReassignment({
 
   const stripe = getStripe()
   const subscription = await stripe.subscriptions.retrieve(
-    enrollment.stripe_subscription_id
+    enrollment.stripe_subscription_id,
+    { expand: ["discounts", "items.data.discounts"] }
   )
   const subscriptionItems = subscription.items.data
 
@@ -317,15 +319,21 @@ async function updateStripeSubscriptionForReassignment({
     })
   }
 
+  const target = { priceId: stripePriceId, classId: classRecord.class_id }
+  const moved = await getMovedClassDiscounts({ discounts: subscription.discounts, ...target })
+  const movedItem = await getMovedClassDiscounts({ discounts: subscriptionItem.discounts, ...target })
+
   return stripe.subscriptions.update(subscription.id, {
     items: [
       {
         id: subscriptionItem.id,
         price: stripePriceId,
         quantity: subscriptionItem.quantity ?? 1,
+        ...(movedItem.discounts === undefined ? {} : { discounts: movedItem.discounts }),
       },
     ],
-    metadata,
+    ...(moved.discounts === undefined ? {} : { discounts: moved.discounts }),
+    metadata: { ...metadata, ...movedItem.metadata, ...moved.metadata },
     payment_behavior: "allow_incomplete",
     proration_behavior: "create_prorations",
   })
@@ -711,7 +719,7 @@ async function createAdminEnrollmentAction({
     .select("enrollment_id,status")
     .eq("athlete_id", normalizedAthleteId)
     .eq("schedule_id", normalizedScheduleId)
-    .in("status", ["pending", "approved", "active"])
+    .in("status", OPEN_ENROLLMENT_STATUSES)
     .limit(1)
     .maybeSingle()
 
@@ -852,7 +860,7 @@ async function reassignEnrollmentAction({
       .eq("athlete_id", String(enrollment.athlete_id))
       .eq("schedule_id", normalizedScheduleId)
       .neq("enrollment_id", normalizedEnrollmentId)
-      .in("status", ["pending", "approved", "active"])
+      .in("status", OPEN_ENROLLMENT_STATUSES)
       .limit(1)
       .maybeSingle()
 
@@ -1072,7 +1080,7 @@ export async function selectEnrollmentScheduleSlot({
       .eq("athlete_id", String(enrollment.athlete_id))
       .eq("schedule_id", normalizedScheduleId)
       .neq("enrollment_id", normalizedEnrollmentId)
-      .in("status", ["pending", "approved", "active"])
+      .in("status", OPEN_ENROLLMENT_STATUSES)
       .limit(1)
       .maybeSingle()
 
@@ -1188,7 +1196,7 @@ export async function requestEnrollment({
     .from("Enrollments")
     .select("enrollment_id,status")
     .eq("athlete_id", athleteId)
-    .in("status", ["pending", "approved", "active"])
+    .in("status", OPEN_ENROLLMENT_STATUSES)
     .limit(1)
     .maybeSingle()
 

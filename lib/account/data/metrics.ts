@@ -11,11 +11,12 @@ export type EnrollmentStatusRecord = {
 }
 
 export function buildStatusBreakdown(enrollments: EnrollmentStatusRecord[]) {
-  const statusOrder = ["pending", "approved", "active", "denied", "canceled"]
+  const statusOrder = ["pending", "approved", "active", "inactive", "denied", "canceled"]
   const statusColors: Record<string, string> = {
     pending: "#f59e0b",
     approved: "#7c3aed",
     active: "#16a34a",
+    inactive: "#ea580c",
     denied: "#dc2626",
     canceled: "#64748b",
   }
@@ -105,7 +106,9 @@ export function buildProgramBreakdown(
     programType: ProgramEnrollmentDatum["programType"],
     statusValue: string
   ) => {
-    const status = statusValue.toLowerCase()
+    const normalized = statusValue.toLowerCase()
+    // An athlete whose payment is overdue ("inactive") is still enrolled.
+    const status = normalized === "inactive" ? "active" : normalized
     if (!["active", "approved", "pending"].includes(status)) {
       return
     }

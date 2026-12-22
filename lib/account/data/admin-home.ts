@@ -8,6 +8,7 @@ import { rosterEnrollmentStatuses, toDisplayCheerEnrollment, toDisplayEnrollment
 import { fetchCoachProfiles } from "@/lib/account/data/time-clock"
 import { isMissingSchemaError } from "@/lib/account/schema-errors"
 import type { ClassSessionDisplayRecord } from "@/lib/account/types"
+import { contractEnrollmentStatuses } from "@/lib/cheer/contracts"
 import { getDateKey, shiftDateKey } from "@/lib/date_keys"
 import { createAdminClient } from "@/lib/supabase/admin"
 
@@ -315,7 +316,11 @@ export async function getAdminHomeData(todayDateKey: string): Promise<AdminHomeD
       totalEnrollments: totalClass + totalCheer,
       readyToBill: countEnrollmentsReadyToPay(enrollments, cheerEnrollments),
       billingSetupGaps,
-      unsignedContracts: cheerEnrollments.filter((enrollment) => !enrollment.contractSigned).length,
+      unsignedContracts: cheerEnrollments.filter(
+        (enrollment) =>
+          !enrollment.contractSigned &&
+          contractEnrollmentStatuses.has(enrollment.status.trim().toLowerCase())
+      ).length,
       activeSchedules:
         currentClassSchedules.filter((schedule) => schedule.isActive).length +
         cheerSchedules.filter((schedule) => schedule.isActive).length,

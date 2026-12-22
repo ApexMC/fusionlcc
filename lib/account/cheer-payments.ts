@@ -3,7 +3,7 @@ import "server-only"
 import Stripe from "stripe"
 
 import { getAccountSession, getParentForUser } from "@/lib/account/auth"
-import { isEndedSubscription } from "@/lib/account/customer-billing-types"
+import { isEndedSubscription, isOverdueSubscription } from "@/lib/account/customer-billing-types"
 import {
   expireOpenCheckouts,
   isClosedEnrollment,
@@ -88,7 +88,11 @@ function getEnrollmentLifecycleStatus(
   feeSubscription: Stripe.Subscription,
   eventType?: Stripe.Event.Type
 ) {
-  if (eventType === "checkout.session.completed") {
+  if (
+    eventType === "checkout.session.completed" &&
+    !isOverdueSubscription(tuitionSubscription.status) &&
+    !isOverdueSubscription(feeSubscription.status)
+  ) {
     return "active"
   }
 
@@ -466,12 +470,14 @@ async function finalizeCheerCheckout({
   tuitionSubscription,
   feeSubscription,
   paymentStatus,
+  alreadyCompleted,
 }: {
   enrollmentId: string | number
   customerId?: string | null
   tuitionSubscription: Stripe.Subscription
   feeSubscription: Stripe.Subscription
   paymentStatus?: string | null
+  alreadyCompleted: boolean
 }) {
   await persistCheerSubscriptions({
     enrollmentId,
@@ -479,7 +485,9 @@ async function finalizeCheerCheckout({
     tuitionSubscription,
     feeSubscription,
     paymentStatus,
-    eventType: "checkout.session.completed",
+    // Only the first completion activates the enrollment by itself. After
+    // that, the subscriptions decide, so an overdue one stays overdue.
+    eventType: alreadyCompleted ? undefined : "checkout.session.completed",
   })
 }
 
@@ -670,12 +678,23 @@ export async function splitAndFinalizeCheerCheckout({
     tuitionSubscription = await stripe.subscriptions.retrieve(subscriptionId)
   }
 
-  const paymentMethodId = await getCheckoutPaymentMethodId({
+  // Once the fee subscription exists this Checkout was already completed, so a
+  // retried webhook or a reopened confirmation link must not change the card
+  // the family has chosen since.
+  const existingFeeSubscription = await findExistingFeeSubscription({
     stripe,
-    session,
-    subscription: tuitionSubscription,
     customerId,
+    enrollmentId,
+    checkoutSessionId: session.id,
   })
+  const paymentMethodId = existingFeeSubscription
+    ? null
+    : await getCheckoutPaymentMethodId({
+        stripe,
+        session,
+        subscription: tuitionSubscription,
+        customerId,
+      })
 
   if (paymentMethodId) {
     await stripe.customers.update(customerId, {
@@ -683,12 +702,6 @@ export async function splitAndFinalizeCheerCheckout({
     })
   }
 
-  const existingFeeSubscription = await findExistingFeeSubscription({
-    stripe,
-    customerId,
-    enrollmentId,
-    checkoutSessionId: session.id,
-  })
   const feeMetadata = {
     ...tuitionSubscription.metadata,
     enrollment_kind: "cheer",
@@ -732,6 +745,7 @@ export async function splitAndFinalizeCheerCheckout({
     tuitionSubscription,
     feeSubscription,
     paymentStatus: session.payment_status ?? null,
+    alreadyCompleted: Boolean(existingFeeSubscription),
   })
 
   return true

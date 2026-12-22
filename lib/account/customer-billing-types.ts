@@ -116,6 +116,11 @@ export function isEndedSubscription(status: string) {
   return ["canceled", "incomplete_expired"].includes(status)
 }
 
+/** Stripe has given up on, paused, or is still retrying a payment. */
+export function isOverdueSubscription(status: string) {
+  return ["past_due", "unpaid", "paused"].includes(status)
+}
+
 export function formatBillingMoney(amount: number, currency: string) {
   // Stripe uses the currency's minor unit, including zero-decimal currencies.
   const formatter = new Intl.NumberFormat("en-US", { style: "currency", currency })

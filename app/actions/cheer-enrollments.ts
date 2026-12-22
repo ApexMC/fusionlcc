@@ -9,6 +9,7 @@ import {
   getParentForUser,
   requireAdminSession, familyPermissionMessages, hasFamilyPermission } from "@/lib/account/auth"
 import { clearEndedCheerBilling, getCombinedSubscriptionStatus } from "@/lib/account/cheer-payments"
+import { OPEN_ENROLLMENT_STATUSES } from "@/lib/account/parent-enrollments"
 import { endClassPaymentWaiver } from "@/lib/account/payments"
 import { expireOpenCheckouts, isClosedEnrollment } from "@/lib/account/subscription-state"
 import { getParentEmailAddress, sendContactEmail } from "@/lib/contact/email"
@@ -454,7 +455,7 @@ async function createCheerEnrollment({
     .select("enrollment_id,status")
     .eq("athlete_id", normalizedAthleteId)
     .eq("team_id", normalizedTeamId)
-    .in("status", ["pending", "approved", "active"])
+    .in("status", OPEN_ENROLLMENT_STATUSES)
     .limit(1)
     .maybeSingle()
 
@@ -870,7 +871,7 @@ async function reassignCheerEnrollmentAction({
       .eq("athlete_id", String(enrollment.athlete_id))
       .eq("team_id", normalizedTeamId)
       .neq("enrollment_id", normalizedEnrollmentId)
-      .in("status", ["pending", "approved", "active"])
+      .in("status", OPEN_ENROLLMENT_STATUSES)
       .limit(1)
       .maybeSingle()
 

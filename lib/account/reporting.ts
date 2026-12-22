@@ -1,3 +1,4 @@
+import { ENROLLED_STATUSES, isClassPaymentWaiverCheerEnrollment } from "@/lib/account/parent-enrollments"
 import type {
   AdminDashboardData,
   AdminDashboardMetrics,
@@ -13,6 +14,7 @@ const endedStatuses = new Set(["canceled", "cancelled", "incomplete_expired"])
 const attentionStatuses = new Set(["past_due", "unpaid", "incomplete", "paused"])
 const paymentAttentionStatuses = new Set(["payment_failed", "past_due", "unpaid", "incomplete"])
 const paymentNotRequiredStatuses = new Set(["payment_not_required", "no_payment_required"])
+const enrolledStatuses: ReadonlySet<string> = new Set(ENROLLED_STATUSES)
 const endedEnrollmentStatuses = new Set(["denied", "canceled", "cancelled"])
 
 export const coverageLabels: Record<CoverageState, string> = {
@@ -44,9 +46,10 @@ type SubscriptionAuditRecord = {
 export function buildSubscriptionAuditRecords(
   data: Pick<AdminDashboardData, "allEnrollments" | "cheerEnrollments">
 ): SubscriptionAuditRecord[] {
-  // Class payments are waived only for the athlete with a current cheer enrollment.
+  // Class payments are waived only for the athlete with an approved or active
+  // cheer enrollment. A pending tryout request does not cover classes.
   const cheerAthleteIds = new Set(data.cheerEnrollments
-    .filter((enrollment) => !endedEnrollmentStatuses.has(enrollment.status?.trim().toLowerCase() ?? ""))
+    .filter(isClassPaymentWaiverCheerEnrollment)
     .map((enrollment) => enrollment.athleteId)
     .filter(Boolean))
 
@@ -240,7 +243,7 @@ export function buildCheerScheduleRosterCounts(
   const byTeam = new Map<string, Set<string>>()
 
   for (const enrollment of enrollments) {
-    if (!["approved", "active"].includes(enrollment.status?.trim().toLowerCase() ?? "")) {
+    if (!enrolledStatuses.has(enrollment.status?.trim().toLowerCase() ?? "")) {
       continue
     }
 

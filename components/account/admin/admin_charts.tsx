@@ -142,8 +142,10 @@ export function AdminCharts({
     statusBreakdown.find((item) => item.name === "pending")?.value ?? 0
   const approvedEnrollments =
     statusBreakdown.find((item) => item.name === "approved")?.value ?? 0
-  const activeEnrollments =
-    statusBreakdown.find((item) => item.name === "active")?.value ?? 0
+  // Overdue ("inactive") athletes are still enrolled.
+  const activeEnrollments = statusBreakdown
+    .filter((item) => item.name === "active" || item.name === "inactive")
+    .reduce((total, item) => total + item.value, 0)
   const selectedRangeTotal = React.useMemo(
     () =>
       filteredTrend.reduce(
@@ -181,7 +183,7 @@ export function AdminCharts({
           icon={Activity}
           label="Active"
           value={activeEnrollments.toLocaleString()}
-          detail="Athletes currently enrolled"
+          detail="Currently enrolled, including overdue"
         />
       </div>
 

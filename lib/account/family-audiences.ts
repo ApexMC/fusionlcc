@@ -1,21 +1,21 @@
 import "server-only"
 
+import { getFamiliesByCustomerId } from "@/lib/account/family-stripe"
 import { fetchAllRows } from "@/lib/account/pagination"
-import { currentClassEnrollmentStatuses } from "@/lib/account/payments"
+import { ENROLLED_STATUSES } from "@/lib/account/parent-enrollments"
 import { getFailedPayments } from "@/lib/account/revenue"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 /**
  * Who a staff message goes to:
- * - "active": every family with an approved or active class or cheer enrollment
+ * - "active": every family with a current class or cheer enrollment, including
+ *   one whose payment is overdue
  * - "class:<classId>" / "team:<teamId>": families enrolled in that program
  * - "past_due": families with a failed or overdue Stripe invoice, or a past-due subscription
  */
 export type FamilyAudience = "active" | "past_due" | `class:${string}` | `team:${string}`
 
 export type AudienceOption = { value: FamilyAudience; label: string; group: string }
-
-const currentStatuses = ["approved", "active"]
 
 type ParentRelation = { email?: string | null }
 type AthleteRelation = { Parents?: ParentRelation | ParentRelation[] | null }
@@ -65,7 +65,7 @@ function collectEmails(rows: EnrollmentEmailRow[], emails: Map<string, string>) 
 
 async function readEnrollmentEmails(
   table: "Enrollments" | "CheerEnrollments",
-  filter?: { column: string; value: string } | { column: "status" | "subscription_status"; values: string[] }
+  filter?: { column: string; value: string } | { column: "subscription_status"; values: string[] }
 ) {
   const supabase = createAdminClient()
   return fetchAllRows<EnrollmentEmailRow>((from, to) => {
@@ -75,7 +75,7 @@ async function readEnrollmentEmails(
 
     if (filter && "values" in filter) query = query.in(filter.column, filter.values)
     else {
-      query = query.in("status", currentStatuses)
+      query = query.in("status", ENROLLED_STATUSES)
       if (filter) query = query.eq(filter.column, filter.value)
     }
 
@@ -89,10 +89,7 @@ async function readEnrollmentEmails(
  */
 export async function getClassFamilyEmails(): Promise<string[]> {
   const emails = new Map<string, string>()
-  collectEmails(
-    await readEnrollmentEmails("Enrollments", { column: "status", values: currentClassEnrollmentStatuses }),
-    emails
-  )
+  collectEmails(await readEnrollmentEmails("Enrollments"), emails)
   return Array.from(emails.values())
 }
 
@@ -111,23 +108,18 @@ export async function resolveAudienceEmails(audience: FamilyAudience): Promise<s
     const [classRows, cheerRows, invoices] = await Promise.all([
       readEnrollmentEmails("Enrollments", pastDueStatuses),
       readEnrollmentEmails("CheerEnrollments", pastDueStatuses),
+      // Stop here rather than message a list that is missing families.
       getFailedPayments().catch((error) => {
         console.error("Failed payments could not be loaded for a message audience", error)
-        return []
+        throw new Error("Failed payments could not be loaded from Stripe, so some families would be missed. Nothing was sent. Please try again.")
       }),
     ])
     collectEmails([...classRows, ...cheerRows], emails)
-    const customerIds = Array.from(new Set(invoices.map((invoice) => invoice.customerId).filter(Boolean)))
-    if (customerIds.length) {
-      const { data, error } = await createAdminClient()
-        .from("Parents")
-        .select("email")
-        .in("stripe_customer_id", customerIds)
-      if (error) throw new Error(error.message)
-      for (const row of (data ?? []) as { email: string | null }[]) {
-        const email = row.email?.trim()
-        if (email) emails.set(email.toLowerCase(), email)
-      }
+    // Checkout can create a customer per enrollment, so match those too.
+    const families = await getFamiliesByCustomerId(invoices.map((invoice) => invoice.customerId))
+    for (const family of families.values()) {
+      const email = family.email?.trim()
+      if (email) emails.set(email.toLowerCase(), email)
     }
   } else {
     const [kind, id] = audience.split(":")

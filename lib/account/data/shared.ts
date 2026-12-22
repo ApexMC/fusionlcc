@@ -1,6 +1,7 @@
 import "server-only"
 
 import { normalizeProgramType } from "@/lib/programs"
+import { ENROLLED_STATUSES } from "@/lib/account/parent-enrollments"
 import { hasBillingData } from "@/lib/account/reporting"
 import { formatDay } from "@/lib/scheduling"
 import { formatLocalTime } from "@/lib/local_time"
@@ -174,7 +175,7 @@ export type CoachProfile = {
 }
 
 export const seasonOrder = ["spring", "summer", "fall", "winter"]
-export const rosterEnrollmentStatuses = new Set(["approved", "active"])
+export const rosterEnrollmentStatuses: ReadonlySet<string> = new Set(ENROLLED_STATUSES)
 export const timeClockSelectColumns =
   "time_clock_id,coach_user_id,work_date,clock_in_at,clock_out_at,clock_in_note,clock_out_note,status,created_at,updated_at"
 

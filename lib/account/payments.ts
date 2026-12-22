@@ -6,8 +6,8 @@ import Stripe from "stripe"
 import { getAccountSession, getParentForUser } from "@/lib/account/auth"
 import { resolveBillingDay } from "@/lib/account/data"
 import { fetchAllRows } from "@/lib/account/pagination"
-import { isEndedSubscription } from "@/lib/account/customer-billing-types"
-import { CLASS_PAYMENT_WAIVER_CHEER_STATUSES } from "@/lib/account/parent-enrollments"
+import { isEndedSubscription, isOverdueSubscription } from "@/lib/account/customer-billing-types"
+import { CLASS_PAYMENT_WAIVER_CHEER_STATUSES, ENROLLED_STATUSES } from "@/lib/account/parent-enrollments"
 import {
   expireOpenCheckouts,
   getRunningSubscriptions,
@@ -23,9 +23,6 @@ import type {
 } from "@/lib/account/types"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getPeriodDate, getStripe } from "@/lib/stripe/server"
-
-/** "inactive" is a class whose payment is overdue; the athlete is still enrolled. */
-export const currentClassEnrollmentStatuses = ["approved", "active", "inactive"]
 
 const paymentEnrollmentSelect = `
   enrollment_id,
@@ -123,19 +120,23 @@ export async function getParentEnrollmentPaymentContext(
     throw new Error("Enrollment is missing its class record.")
   }
 
-  const parentFromRelationship = firstRelation(athlete.Parents)
+  const familyUserId = session.primaryUserId ?? session.userId
+  const linkedParent = firstRelation(athlete.Parents)
+
+  // Decide ownership from the athlete's own records only. The signed-in
+  // family's parent record always matches itself, so it proves nothing.
+  if (athlete.user_id !== familyUserId && linkedParent?.user_id !== familyUserId) {
+    throw new Error("This enrollment does not belong to your account.")
+  }
+
+  // Never bill through a parent record that belongs to a different sign-in.
   const parent =
-    parentFromRelationship ?? (await getParentForUser(session.primaryUserId ?? session.userId))
+    linkedParent && (!linkedParent.user_id || linkedParent.user_id === familyUserId)
+      ? linkedParent
+      : await getParentForUser(familyUserId)
 
   if (!parent) {
     throw new Error("Parent account was not found.")
-  }
-
-  const athleteBelongsToUser =
-    athlete.user_id === (session.primaryUserId ?? session.userId) || parent.user_id === (session.primaryUserId ?? session.userId)
-
-  if (!athleteBelongsToUser) {
-    throw new Error("This enrollment does not belong to your account.")
   }
 
   return {
@@ -228,7 +229,7 @@ export async function cancelClassSubscriptionsForAthlete(
       .from("Enrollments")
       .select("enrollment_id,stripe_customer_id,stripe_subscription_id", { count: from === 0 ? "exact" : undefined })
       .eq("athlete_id", athleteId)
-      .in("status", currentClassEnrollmentStatuses)
+      .in("status", ENROLLED_STATUSES)
       .order("enrollment_id", { ascending: true })
       .range(from, to)
   )
@@ -242,7 +243,7 @@ export async function cancelClassSubscriptionsForAthlete(
       .update({ status: "active", payment_status: "payment_not_required" })
       .eq("enrollment_id", enrollment.enrollment_id)
       .eq("athlete_id", athleteId)
-      .in("status", currentClassEnrollmentStatuses)
+      .in("status", ENROLLED_STATUSES)
       .select("enrollment_id,stripe_subscription_id")
       .maybeSingle()
 
@@ -434,7 +435,7 @@ export function getClassBillingConfig(classRecord: ClassRecord) {
   }
 }
 
-type MultiAthleteDiscountTier = "2" | "3+"
+export type MultiAthleteDiscountTier = "2" | "3+"
 
 function getMultiAthleteDiscountTier(
   activeEnrollmentCount: number
@@ -466,13 +467,17 @@ export async function getMultiAthleteCouponId({
     )
   }
 
-  const athleteCount = getMultiAthleteDiscountTier(count ?? 0)
+  const tier = getMultiAthleteDiscountTier(count ?? 0)
 
-  if (!athleteCount) {
-    return null
-  }
+  return tier ? findMultiAthleteCouponId(tier, classId) : null
+}
 
-  let couponQuery = supabase
+/** The coupon configured for a discount tier. "3+" coupons are set per class. */
+export async function findMultiAthleteCouponId(
+  athleteCount: MultiAthleteDiscountTier,
+  classId: string | number
+): Promise<string> {
+  let couponQuery = createAdminClient()
     .from("Coupons")
     .select("stripe_coupon_id")
     .eq("athlete_count", athleteCount)
@@ -546,7 +551,9 @@ function getEnrollmentStatusFromSubscription(
     return "canceled"
   }
 
-  if (eventType === "checkout.session.completed") {
+  // A retried or late event must not reactivate a subscription that has since
+  // become overdue.
+  if (eventType === "checkout.session.completed" && !isOverdueSubscription(subscriptionStatus)) {
     return "active"
   }
 
@@ -679,7 +686,11 @@ export async function updateEnrollmentFromSubscription({
     subscriptionWithPeriod.current_period_end ?? firstItem?.current_period_end
   )
 
-  const normalizedPaymentStatus = normalizeEnrollmentPaymentStatus(paymentStatus)
+  // Paying an earlier invoice does not settle a subscription that is behind.
+  const normalizedPaymentStatus =
+    paymentStatus && ["past_due", "unpaid"].includes(subscription.status)
+      ? "payment_failed"
+      : normalizeEnrollmentPaymentStatus(paymentStatus)
   let update = supabase
     .from("Enrollments")
     .update({

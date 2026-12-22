@@ -229,6 +229,13 @@ const builtInContract: FamilyContract = {
 }
 
 /**
+ * Cheer enrollments whose contract can be signed. Keep in step with the
+ * sign_cheer_contract and publish functions in the database, which only accept
+ * these statuses.
+ */
+export const contractEnrollmentStatuses: ReadonlySet<string> = new Set(["approved", "active"])
+
+/**
  * The contract for a family's cheer enrollments, or null when none of them
  * can be signed or viewed yet. The caller must pass only that family's own
  * enrollments.
@@ -237,7 +244,7 @@ export async function getFamilyContract(
   enrollments: CheerEnrollmentDisplayRecord[]
 ): Promise<FamilyContract | null> {
   const enrollmentIds = enrollments
-    .filter((enrollment) => ["approved", "active"].includes(enrollment.status.trim().toLowerCase()))
+    .filter((enrollment) => contractEnrollmentStatuses.has(enrollment.status.trim().toLowerCase()))
     .map((enrollment) => enrollment.enrollmentId)
 
   if (!enrollmentIds.length) return null

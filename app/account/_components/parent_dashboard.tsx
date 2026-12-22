@@ -62,8 +62,10 @@ function getParentEnrollmentCounts(enrollments: ParentEnrollmentSummary[]) {
       const enrollmentStatus = normalizeStatus(enrollment.status)
       const subscriptionStatus = normalizeStatus(enrollment.subscriptionStatus)
 
+      // An overdue ("inactive") athlete is still enrolled.
       if (
         enrollmentStatus === "active" ||
+        enrollmentStatus === "inactive" ||
         subscriptionStatus === "active" ||
         subscriptionStatus === "trialing"
       ) {

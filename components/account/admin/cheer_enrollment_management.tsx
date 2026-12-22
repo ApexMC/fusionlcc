@@ -23,6 +23,7 @@ import {
   requiresStatusChangeConfirmation,
   type EnrollmentStatusChangeRequest,
 } from "@/components/account/admin/enrollment_status_confirm_dialog"
+import { getStatusOptions, statuses, statusFilterOptions, type StatusFilter } from "@/components/account/admin/enrollments/helpers"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -54,15 +55,6 @@ import type {
   CheerBillingRecord,
   CheerEnrollmentDisplayRecord,
 } from "@/lib/account/types"
-
-const statuses = [
-  "all",
-  "pending",
-  "approved",
-  "active",
-  "denied",
-  "canceled",
-] as const
 
 type CheerReassignmentDraft = {
   teamId: string
@@ -470,7 +462,7 @@ export function CheerEnrollmentManagement({
   teams: CheerBillingRecord[]
 }) {
   const [query, setQuery] = React.useState("")
-  const [status, setStatus] = React.useState<(typeof statuses)[number]>("all")
+  const [status, setStatus] = React.useState<StatusFilter>("all")
   const [busyId, setBusyId] = React.useState<string | null>(null)
   const [statusChangeRequest, setStatusChangeRequest] =
     React.useState<EnrollmentStatusChangeRequest | null>(null)
@@ -619,12 +611,9 @@ export function CheerEnrollmentManagement({
               <SmartSelect
                 value={status}
                 onValueChange={(value) =>
-                  setStatus(value as (typeof statuses)[number])
+                  setStatus(value as StatusFilter)
                 }
-                options={statuses.map((option) => ({
-                  value: option,
-                  label: option === "all" ? "All statuses" : option,
-                }))}
+                options={statusFilterOptions}
                 className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
               />
             </label>
@@ -795,12 +784,7 @@ export function CheerEnrollmentManagement({
                             onValueChange={(value) =>
                               requestStatusChange(enrollment, value)
                             }
-                            options={statuses
-                              .filter((option) => option !== "all")
-                              .map((option) => ({
-                                value: option,
-                                label: option,
-                              }))}
+                            options={getStatusOptions(enrollment.status)}
                             className="h-10 rounded-lg border border-input bg-background px-2 text-base"
                           />
                         </label>
@@ -897,12 +881,7 @@ export function CheerEnrollmentManagement({
                             onValueChange={(value) =>
                               requestStatusChange(enrollment, value)
                             }
-                            options={statuses
-                              .filter((option) => option !== "all")
-                              .map((option) => ({
-                                value: option,
-                                label: option,
-                              }))}
+                            options={getStatusOptions(enrollment.status)}
                             className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
                           />
                           {busyId === enrollment.enrollmentId ? (

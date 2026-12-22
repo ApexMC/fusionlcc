@@ -100,6 +100,16 @@ function normalizeStatus(status: string | null | undefined) {
   return (status ?? "").trim().toLowerCase()
 }
 
+/**
+ * Statuses that keep an athlete enrolled. "inactive" means the payment is
+ * overdue: the athlete keeps their spot, their place on the roster, and their
+ * calendar.
+ */
+export const ENROLLED_STATUSES = ["approved", "active", "inactive"] as const
+
+/** Enrolled or waiting for approval, so a second request would be a duplicate. */
+export const OPEN_ENROLLMENT_STATUSES = ["pending", ...ENROLLED_STATUSES] as const
+
 export const CLASS_PAYMENT_WAIVER_CHEER_STATUSES = ["approved", "active"] as const
 
 export function isClassPaymentWaiverCheerEnrollment(enrollment: ParentEnrollmentPaymentRow) {

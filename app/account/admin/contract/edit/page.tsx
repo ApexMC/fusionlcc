@@ -5,8 +5,7 @@ import { ContractEditor } from "@/components/account/admin/cheer_contract/contra
 import { AccountDashboardFrame, AccountSectionHeader } from "@/components/account/dashboard_navigation"
 import { adminDashboardRoutes } from "@/components/account/dashboard_routes"
 import { fetchCheerEnrollments } from "@/lib/account/data/fetchers"
-import { rosterEnrollmentStatuses } from "@/lib/account/data/shared"
-import { getContractDraft, getPublishedContract } from "@/lib/cheer/contracts"
+import { contractEnrollmentStatuses, getContractDraft, getPublishedContract } from "@/lib/cheer/contracts"
 
 export default async function EditContractPage() {
   await requireAdminOwnerAccountSession()
@@ -15,7 +14,7 @@ export default async function EditContractPage() {
   const [draft, published, roster] = await Promise.all([
     getContractDraft(),
     getPublishedContract(),
-    fetchCheerEnrollments({ statuses: Array.from(rosterEnrollmentStatuses) }),
+    fetchCheerEnrollments({ statuses: Array.from(contractEnrollmentStatuses) }),
   ])
 
   if (!draft || !published) redirect(route.href)
