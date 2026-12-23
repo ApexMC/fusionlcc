@@ -10,8 +10,9 @@ function SectionCard({ busy, children }: { busy?: boolean; children: React.React
         <CardHeader>
           <CardTitle id="unlinked-subscriptions-title">Unlinked Subscriptions</CardTitle>
           <CardDescription>
-            Running Stripe subscriptions that no enrollment uses, such as ones created in the Stripe Dashboard. The
-            family cannot see them and may be asked to pay again until you link them.
+            Running Stripe subscriptions that no enrollment uses, such as ones created in the Stripe Dashboard or left
+            over from a canceled enrollment. The family is still charged but cannot see them. Link the ones that pay
+            for an enrollment, and cancel the rest.
           </CardDescription>
         </CardHeader>
         <CardContent>{children}</CardContent>
@@ -20,7 +21,7 @@ function SectionCard({ busy, children }: { busy?: boolean; children: React.React
   )
 }
 
-/** Subscriptions staff created in Stripe that still need an enrollment. */
+/** Subscriptions still charging a family that no enrollment uses. */
 export async function UnlinkedSubscriptionsSection() {
   const data = await getUnlinkedSubscriptions().catch((error) => {
     console.error("Unlinked subscriptions could not be loaded", error)

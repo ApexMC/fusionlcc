@@ -76,11 +76,8 @@ export function getCombinedSubscriptionStatus(
     return problemStatus
   }
 
-  if (statuses.every((status) => status === "canceled")) {
-    return "canceled"
-  }
-
-  return statuses.find((status) => !activeSubscriptionStatuses.has(status)) ?? "inactive"
+  // With only one ended, the other still charges, so the pair has not ended.
+  return statuses.every(isEndedSubscription) ? statuses[0] : "inactive"
 }
 
 function getEnrollmentLifecycleStatus(

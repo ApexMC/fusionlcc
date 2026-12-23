@@ -9,6 +9,7 @@ import {
   getParentForUser,
   requireAdminSession, familyPermissionMessages, hasFamilyPermission } from "@/lib/account/auth"
 import { clearEndedCheerBilling, getCombinedSubscriptionStatus } from "@/lib/account/cheer-payments"
+import { cancelEnrollmentBilling, describeCanceledBilling, type EnrollmentBilling } from "@/lib/account/enrollment-cancellation"
 import { OPEN_ENROLLMENT_STATUSES } from "@/lib/account/parent-enrollments"
 import { endClassPaymentWaiver } from "@/lib/account/payments"
 import { expireOpenCheckouts, isClosedEnrollment } from "@/lib/account/subscription-state"
@@ -43,6 +44,7 @@ type CheerEnrollmentDecisionContext = {
   parentName: string
   parentEmail: string | null
   teamName: string
+  billing: EnrollmentBilling
 }
 
 type ReassignmentCheerTeamRecord = {
@@ -262,7 +264,7 @@ async function getCheerEnrollmentDecisionContext(
   const supabase = createAdminClient()
   const { data: enrollment, error: enrollmentError } = await supabase
     .from("CheerEnrollments")
-    .select("enrollment_id,athlete_id,parent_id,team_id,status")
+    .select("enrollment_id,athlete_id,parent_id,team_id,status,stripe_customer_id,tuition_subscription_id,fee_subscription_id")
     .eq("enrollment_id", enrollmentId)
     .maybeSingle()
 
@@ -353,6 +355,11 @@ async function getCheerEnrollmentDecisionContext(
       teamName:
         teamResult.data?.team_name?.trim() ||
         (teamId ? `Team #${teamId}` : "their cheer team"),
+      billing: {
+        customerId: enrollment.stripe_customer_id ?? null,
+        subscriptionIds: [enrollment.tuition_subscription_id, enrollment.fee_subscription_id]
+          .filter((id): id is string => Boolean(id)),
+      },
     },
   }
 }
@@ -974,7 +981,7 @@ async function updateCheerEnrollmentAdminStatusAction({
 }: {
   enrollmentId: string
   status: string
-}): Promise<ActionResult> {
+}): Promise<ActionResult & { canceledSubscriptionIds?: string[] }> {
   requireAdminSession(await getAccountSession())
 
   const normalizedEnrollmentId = enrollmentId.trim()
@@ -1002,10 +1009,31 @@ async function updateCheerEnrollmentAdminStatusAction({
     return contextResult
   }
 
+  // Tuition and the fee both end before the status is saved, so a closed
+  // enrollment never keeps charging. If Stripe fails, staff can try again.
+  const { billing } = contextResult.context
+  const closing = isClosedEnrollment(normalizedStatus)
+  let canceledSubscriptionIds: string[] = []
+
+  if (closing) {
+    const result = await cancelEnrollmentBilling({
+      kind: "cheer",
+      enrollmentId: normalizedEnrollmentId,
+      billing,
+    })
+
+    if (!result.ok) return result
+    canceledSubscriptionIds = result.canceledIds
+  }
+
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from("CheerEnrollments")
-    .update({ status: normalizedStatus })
+    .update({
+      status: normalizedStatus,
+      // Stripe's own update can take a moment to arrive.
+      ...(closing && billing.subscriptionIds.length ? { subscription_status: "canceled" } : {}),
+    })
     .eq("enrollment_id", normalizedEnrollmentId)
     .select("enrollment_id,athlete_id,stripe_customer_id")
     .maybeSingle()
@@ -1013,7 +1041,7 @@ async function updateCheerEnrollmentAdminStatusAction({
   if (error) {
     return {
       ok: false,
-      message: error.message,
+      message: `${error.message}${describeCanceledBilling(canceledSubscriptionIds)}`,
     }
   }
 
@@ -1036,7 +1064,7 @@ async function updateCheerEnrollmentAdminStatusAction({
       if (data.athlete_id !== null && data.athlete_id !== undefined) {
         classesToPay = await endClassPaymentWaiver(data.athlete_id)
       }
-      if (isClosedEnrollment(normalizedStatus)) {
+      if (closing) {
         await expireOpenCheckouts(data.stripe_customer_id, "cheer", normalizedEnrollmentId)
       }
     }
@@ -1047,7 +1075,7 @@ async function updateCheerEnrollmentAdminStatusAction({
 
   revalidateEnrollmentPages()
 
-  const baseMessage = `Cheer enrollment ${normalizedStatus}.${
+  const baseMessage = `Cheer enrollment ${normalizedStatus}.${describeCanceledBilling(canceledSubscriptionIds)}${
     classesToPay
       ? ` ${classesToPay === 1 ? "1 class enrollment is" : `${classesToPay} class enrollments are`} no longer covered by cheer and now ${classesToPay === 1 ? "needs" : "need"} payment.`
       : ""
@@ -1078,6 +1106,7 @@ async function updateCheerEnrollmentAdminStatusAction({
     ok: true,
     message: baseMessage,
     warning: billingWarning,
+    canceledSubscriptionIds,
   }
 }
 
@@ -1090,5 +1119,5 @@ export async function reassignCheerEnrollment(...args: Parameters<typeof reassig
 }
 
 export async function updateCheerEnrollmentAdminStatus(...args: Parameters<typeof updateCheerEnrollmentAdminStatusAction>) {
-  return logAdminResult(await updateCheerEnrollmentAdminStatusAction(...args), () => ({ action: `cheer_enrollment.${args[0].status}`, entityType: "cheer_enrollment", entityId: args[0].enrollmentId, summary: `Set cheer enrollment #${args[0].enrollmentId} to ${args[0].status}` }))
+  return logAdminResult(await updateCheerEnrollmentAdminStatusAction(...args), ({ canceledSubscriptionIds }) => ({ action: `cheer_enrollment.${args[0].status}`, entityType: "cheer_enrollment", entityId: args[0].enrollmentId, summary: `Set cheer enrollment #${args[0].enrollmentId} to ${args[0].status}`, ...(canceledSubscriptionIds?.length ? { details: { canceledSubscriptionIds } } : {}) }))
 }

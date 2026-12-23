@@ -26,6 +26,22 @@ export async function isSubscriptionRunning(subscriptionId: string | null | unde
   }
 }
 
+/**
+ * Ends a subscription right away, with no refund, credit, or final invoice.
+ * Safe to repeat. Callers decide first whether it may be canceled.
+ */
+export async function cancelSubscriptionNow(subscription: Pick<Stripe.Subscription, "id" | "status">) {
+  if (isEndedSubscription(subscription.status)) return
+
+  try {
+    await getStripe().subscriptions.cancel(subscription.id, { invoice_now: false, prorate: false })
+  } catch (error) {
+    // Two requests may cancel the same subscription, or Stripe may succeed
+    // before a connection fails.
+    if (await isSubscriptionRunning(subscription.id)) throw error
+  }
+}
+
 /** Every subscription Stripe can still charge, across these customers. */
 export async function getRunningSubscriptions(customerIds: string[]) {
   const running: Stripe.Subscription[] = []

@@ -2,16 +2,20 @@ import {
   AccountDashboardFrame,
   AccountSectionHeader,
 } from "@/components/account/dashboard_navigation"
-import { EnrollmentManagement } from "@/components/account/admin/enrollment_management"
-import { CheerEnrollmentManagement } from "@/components/account/admin/cheer_enrollment_management"
+import { EnrollmentsWorkspace } from "@/components/account/admin/enrollments/enrollments_workspace"
 import { getAdminEnrollmentsData } from "@/lib/account/data"
+import { getDateKeyInTimeZone } from "@/lib/date_keys"
 import { requireAdminOwnerAccountSession } from "@/app/account/_lib/route-guards"
 import { adminDashboardRoutes } from "@/components/account/dashboard_routes"
 
-export default async function AdminEnrollmentsPage() {
+export default async function AdminEnrollmentsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
   await requireAdminOwnerAccountSession()
 
-  const enrollmentsData = await getAdminEnrollmentsData()
+  const [enrollmentsData, query] = await Promise.all([getAdminEnrollmentsData(), searchParams])
   const route = adminDashboardRoutes.enrollments
 
   return (
@@ -22,15 +26,14 @@ export default async function AdminEnrollmentsPage() {
         icon={route.icon}
         backLabel="Dashboard"
       />
-      <EnrollmentManagement
-        enrollments={enrollmentsData.allEnrollments}
+      <EnrollmentsWorkspace
+        classEnrollments={enrollmentsData.allEnrollments}
+        cheerEnrollments={enrollmentsData.cheerEnrollments}
         athletes={enrollmentsData.enrollmentAthletes}
         schedules={enrollmentsData.classSchedules}
-      />
-      <CheerEnrollmentManagement
-        enrollments={enrollmentsData.cheerEnrollments}
-        athletes={enrollmentsData.enrollmentAthletes}
         teams={enrollmentsData.cheerBilling}
+        today={getDateKeyInTimeZone()}
+        initialView={query.view === "cheer" ? "cheer" : "class"}
       />
     </AccountDashboardFrame>
   )

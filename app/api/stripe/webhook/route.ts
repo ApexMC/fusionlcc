@@ -73,7 +73,7 @@ function logUnlinkedSubscription(
     return
   }
 
-  console.warn("[stripe webhook] A running subscription matches no enrollment, so the family cannot see it. Link it on the admin Billing page.", details)
+  console.warn("[stripe webhook] A running subscription matches no enrollment, so the family cannot see it. Link or cancel it on the admin Billing page.", details)
 }
 
 async function updatePaymentStatusBySubscription({

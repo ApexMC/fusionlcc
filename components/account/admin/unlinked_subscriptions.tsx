@@ -1,10 +1,10 @@
 "use client"
 
 import * as React from "react"
-import { Link2 } from "lucide-react"
+import { Link2, X } from "lucide-react"
 import Link from "next/link"
 
-import { linkSubscription } from "@/app/actions/subscription-links"
+import { cancelUnlinkedSubscription, linkSubscription } from "@/app/actions/subscription-links"
 import { EnrollmentStatusBadge } from "@/components/account/enrollment_status_badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -27,7 +27,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { useToast } from "@/components/ui/toast"
-import { formatBillingMoney } from "@/lib/account/customer-billing-types"
+import { formatBillingMoney, isOverdueSubscription } from "@/lib/account/customer-billing-types"
 import {
   checkSubscriptionLink,
   isLikelyLink,
@@ -92,6 +92,21 @@ function ProductCell({ subscription }: { subscription: UnlinkedSubscription }) {
       <span>{subscription.productName}</span>
       {subscription.status === "active" ? null : <EnrollmentStatusBadge status={subscription.status} />}
       <span className="text-xs text-muted-foreground">Created {formatDate(subscription.created)}</span>
+    </div>
+  )
+}
+
+function SubscriptionSummary({ subscription }: { subscription: UnlinkedSubscription }) {
+  return (
+    <div className="rounded-lg border bg-muted/40 p-3 text-sm">
+      <div className="font-medium">{subscription.productName}</div>
+      <div className="text-muted-foreground">
+        {amountLabel(subscription)}
+        {subscription.discounted ? " before discounts" : ""}
+      </div>
+      <div className="mt-1 font-mono text-xs break-all text-muted-foreground">
+        {subscription.subscriptionId}
+      </div>
     </div>
   )
 }
@@ -168,16 +183,7 @@ function LinkSubscriptionDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="my-6 grid gap-4">
-          <div className="rounded-lg border bg-muted/40 p-3 text-sm">
-            <div className="font-medium">{subscription.productName}</div>
-            <div className="text-muted-foreground">
-              {amountLabel(subscription)}
-              {subscription.discounted ? " before discounts" : ""}
-            </div>
-            <div className="mt-1 font-mono text-xs break-all text-muted-foreground">
-              {subscription.subscriptionId}
-            </div>
-          </div>
+          <SubscriptionSummary subscription={subscription} />
           {options.length ? (
             <label className="grid gap-1 text-sm">
               <span className="font-medium">Enrollment</span>
@@ -266,23 +272,138 @@ function LinkSubscriptionDialog({
   )
 }
 
+function CancelSubscriptionDialog({
+  subscription,
+  enrollments,
+  otherCount,
+  onClose,
+}: {
+  subscription: UnlinkedSubscription
+  enrollments: LinkableEnrollment[]
+  /** The customer's other unlinked subscriptions, which keep running. */
+  otherCount: number
+  onClose: () => void
+}) {
+  const [saving, setSaving] = React.useState(false)
+  const [error, setError] = React.useState<string | null>(null)
+  const { toast } = useToast()
+  // It may be paying for one of these, so staff should look before canceling.
+  const openEnrollments = enrollments.filter((enrollment) => isLikelyLink(subscription, enrollment))
+  const customer = customerLabel(subscription)
+
+  async function handleConfirm() {
+    setSaving(true)
+    setError(null)
+
+    try {
+      const result = await cancelUnlinkedSubscription({ subscriptionId: subscription.subscriptionId })
+
+      if (!result.ok) {
+        setError(result.message)
+        return
+      }
+
+      toast({
+        title: "Subscription canceled",
+        description: `${customer} will not be charged for ${subscription.productName} again.`,
+        variant: "success",
+      })
+      onClose()
+    } catch (caughtError) {
+      setError(caughtError instanceof Error ? caughtError.message : "Please try again.")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(nextOpen) => { if (!nextOpen && !saving) onClose() }}>
+      <DialogContent showCloseButton={!saving} className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Cancel subscription?</DialogTitle>
+          <DialogDescription>
+            Stripe stops charging {customer} right away. This cannot be undone.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-4 text-sm">
+          <SubscriptionSummary subscription={subscription} />
+          {openEnrollments.length ? (
+            <div
+              role="note"
+              className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-900 dark:text-amber-200"
+            >
+              <p>This customer still has open enrollments. If this subscription pays for one, link it instead.</p>
+              <ul className="list-disc space-y-1 pl-5">
+                {openEnrollments.map((enrollment) => (
+                  <li key={enrollmentKey(enrollment)}>
+                    {enrollment.athleteName}, {enrollment.programName} ({enrollment.status})
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <p className="text-muted-foreground">
+            Past payments are not refunded.
+            {isOverdueSubscription(subscription.status)
+              ? " Unpaid invoices stay open in Stripe but are no longer charged automatically. Void them there if nothing is owed."
+              : ""}
+          </p>
+          {otherCount ? (
+            <p className="text-muted-foreground">
+              {otherCount === 1
+                ? "This customer has 1 other unlinked subscription. It keeps running until you cancel it too."
+                : `This customer has ${otherCount} other unlinked subscriptions. They keep running until you cancel them too.`}
+            </p>
+          ) : null}
+          {error ? <p role="alert" className="text-red-600">{error}</p> : null}
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
+            Keep Subscription
+          </Button>
+          <Button type="button" variant="destructive" disabled={saving} onClick={handleConfirm}>
+            {saving ? "Canceling" : "Cancel Subscription"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 export function UnlinkedSubscriptions({ subscriptions, enrollments }: UnlinkedSubscriptionsData) {
   const [openId, setOpenId] = React.useState<string | null>(null)
+  const [cancelId, setCancelId] = React.useState<string | null>(null)
   const open = subscriptions.find((subscription) => subscription.subscriptionId === openId)
+  const canceling = subscriptions.find((subscription) => subscription.subscriptionId === cancelId)
 
-  function linkButton(subscription: UnlinkedSubscription, className?: string) {
+  function actionButtons(subscription: UnlinkedSubscription, className?: string) {
+    const name = `${customerLabel(subscription)}'s ${subscription.productName} subscription`
+
     return (
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        className={className}
-        aria-label={`Link ${customerLabel(subscription)}'s ${subscription.productName} subscription`}
-        onClick={() => setOpenId(subscription.subscriptionId)}
-      >
-        <Link2 />
-        Link
-      </Button>
+      <>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className={className}
+          aria-label={`Link ${name}`}
+          onClick={() => setOpenId(subscription.subscriptionId)}
+        >
+          <Link2 />
+          Link
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="destructive"
+          className={className}
+          aria-label={`Cancel ${name}`}
+          onClick={() => setCancelId(subscription.subscriptionId)}
+        >
+          <X />
+          Cancel
+        </Button>
+      </>
     )
   }
 
@@ -304,7 +425,7 @@ export function UnlinkedSubscriptions({ subscriptions, enrollments }: UnlinkedSu
               </div>
             </dl>
             {subscription.discounted ? <Badge variant="outline">before discounts</Badge> : null}
-            {linkButton(subscription, "h-10 w-full")}
+            <div className="grid grid-cols-2 gap-2">{actionButtons(subscription, "h-10")}</div>
           </div>
         ))}
       </div>
@@ -316,7 +437,7 @@ export function UnlinkedSubscriptions({ subscriptions, enrollments }: UnlinkedSu
               <TableHead>Product</TableHead>
               <TableHead className="text-right">Amount</TableHead>
               <TableHead>Next Renewal</TableHead>
-              <TableHead><span className="sr-only">Link</span></TableHead>
+              <TableHead><span className="sr-only">Actions</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -329,7 +450,9 @@ export function UnlinkedSubscriptions({ subscriptions, enrollments }: UnlinkedSu
                   {subscription.discounted ? <div className="text-xs text-muted-foreground">before discounts</div> : null}
                 </TableCell>
                 <TableCell>{renewalLabel(subscription)}</TableCell>
-                <TableCell className="text-right">{linkButton(subscription)}</TableCell>
+                <TableCell>
+                  <div className="flex justify-end gap-2">{actionButtons(subscription)}</div>
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -346,6 +469,15 @@ export function UnlinkedSubscriptions({ subscriptions, enrollments }: UnlinkedSu
           />
         ) : null}
       </Dialog>
+      {canceling ? (
+        <CancelSubscriptionDialog
+          key={canceling.subscriptionId}
+          subscription={canceling}
+          enrollments={enrollments}
+          otherCount={subscriptions.filter(({ customerId }) => customerId === canceling.customerId).length - 1}
+          onClose={() => setCancelId(null)}
+        />
+      ) : null}
     </>
   )
 }

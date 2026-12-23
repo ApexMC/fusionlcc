@@ -9,6 +9,7 @@ import { fetchAllRows } from "@/lib/account/pagination"
 import { isEndedSubscription, isOverdueSubscription } from "@/lib/account/customer-billing-types"
 import { CLASS_PAYMENT_WAIVER_CHEER_STATUSES, ENROLLED_STATUSES } from "@/lib/account/parent-enrollments"
 import {
+  cancelSubscriptionNow,
   expireOpenCheckouts,
   getRunningSubscriptions,
   isClosedEnrollment,
@@ -189,8 +190,7 @@ async function cancelClassSubscription({
   enrollmentId: string | number
   athleteId: string | number
 }) {
-  const stripe = getStripe()
-  const subscription = await stripe.subscriptions.retrieve(subscriptionId)
+  const subscription = await getStripe().subscriptions.retrieve(subscriptionId)
   const metadata = subscription.metadata
 
   if (
@@ -202,21 +202,7 @@ async function cancelClassSubscription({
     throw new Error(`Class subscription ${subscriptionId} does not match this athlete's enrollment.`)
   }
 
-  if (subscription.status !== "canceled") {
-    try {
-      await stripe.subscriptions.cancel(subscriptionId, {
-        invoice_now: false,
-        prorate: false,
-      })
-    } catch (error) {
-      // Concurrent checkout completion handlers may cancel the same
-      // subscription, or Stripe may succeed before a connection fails.
-      const latestSubscription = await stripe.subscriptions.retrieve(subscriptionId)
-      if (latestSubscription.status !== "canceled") {
-        throw error
-      }
-    }
-  }
+  await cancelSubscriptionNow(subscription)
 }
 
 export async function cancelClassSubscriptionsForAthlete(

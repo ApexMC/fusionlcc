@@ -96,13 +96,9 @@ export function CreateEnrollmentDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          size="icon-sm"
-          aria-label="Add enrollment"
-        >
+        <Button type="button" variant="outline">
           <UserPlus />
+          Add enrollment
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-lg">

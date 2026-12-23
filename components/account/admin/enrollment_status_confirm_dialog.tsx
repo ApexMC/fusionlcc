@@ -1,5 +1,6 @@
 "use client"
 
+import { useReturnFocus } from "@/components/account/admin/enrollments/use_return_focus"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -17,30 +18,33 @@ export type EnrollmentStatusChangeRequest = {
   nextStatus: string
   /** The parent receives an email about this change. */
   notifiesParent: boolean
-  /** The enrollment has a Stripe subscription that this change leaves running. */
+  /** The enrollment has Stripe billing saved, which this change ends. */
   hasSubscription: boolean
 }
 
 const confirmedStatuses = new Set(["denied", "canceled"])
 
 // Denying or canceling is easy to pick by mistake from a status menu, may
-// email the family, and never stops Stripe billing, so it is confirmed first.
+// email the family, and ends Stripe billing for good, so it is confirmed first.
 export function requiresStatusChangeConfirmation(nextStatus: string) {
   return confirmedStatuses.has(nextStatus.trim().toLowerCase())
 }
 
 export function EnrollmentStatusConfirmDialog({
+  kind,
   request,
   busy,
   onCancel,
   onConfirm,
 }: {
+  kind: "class" | "cheer"
   request: EnrollmentStatusChangeRequest | null
   busy: boolean
   onCancel: () => void
   onConfirm: (request: EnrollmentStatusChangeRequest) => void
 }) {
   const denying = request?.nextStatus === "denied"
+  const returnFocus = useReturnFocus()
 
   return (
     <Dialog
@@ -51,7 +55,7 @@ export function EnrollmentStatusConfirmDialog({
         }
       }}
     >
-      <DialogContent showCloseButton={!busy}>
+      <DialogContent showCloseButton={!busy} {...returnFocus}>
         <DialogHeader>
           <DialogTitle>
             {denying ? "Deny enrollment?" : "Cancel enrollment?"}
@@ -70,9 +74,11 @@ export function EnrollmentStatusConfirmDialog({
             role="note"
             className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200"
           >
-            This enrollment has a Stripe subscription. Changing the status here
-            does not cancel it; cancel the subscription in Stripe if billing
-            should stop.
+            {kind === "cheer"
+              ? "This also cancels both the tuition and cheer fee subscriptions in Stripe right away."
+              : "This also cancels the subscription in Stripe right away."}{" "}
+            Billing cannot be restarted without a new checkout, and past
+            payments are not refunded.
           </p>
         ) : null}
         <DialogFooter>

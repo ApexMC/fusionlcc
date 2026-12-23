@@ -1,31 +1,12 @@
 import type {
   AdminEnrollmentAthleteOption,
+  CheerBillingRecord,
+  CheerEnrollmentDisplayRecord,
   ClassScheduleDisplayRecord,
   EnrollmentDisplayRecord,
 } from "@/lib/account/types"
 
 export const statuses = ["all", "pending", "approved", "active", "denied", "canceled"] as const
-
-/** Stripe sets "inactive" while a payment is overdue; staff can filter by it but not choose it. */
-export const statusFilters = ["all", "pending", "approved", "active", "inactive", "denied", "canceled"] as const
-
-export type StatusFilter = (typeof statusFilters)[number]
-
-export const statusFilterOptions = statusFilters.map((option) => ({
-  value: option,
-  label: option === "all" ? "All statuses" : option === "inactive" ? "inactive (overdue)" : option,
-}))
-
-/** Statuses staff can set, plus the current one when only Stripe sets it. */
-export function getStatusOptions(currentStatus: string) {
-  const options: { value: string; label: string; disabled?: boolean }[] = statuses
-    .filter((option) => option !== "all")
-    .map((option) => ({ value: option, label: option }))
-
-  return options.some((option) => option.value === currentStatus)
-    ? options
-    : [{ value: currentStatus, label: currentStatus, disabled: true }, ...options]
-}
 
 export type CreateEnrollmentDraft = {
   athleteId: string
@@ -132,22 +113,21 @@ export function getAthleteParentId(
   )
 }
 
-export function matchesSearch(enrollment: EnrollmentDisplayRecord, query: string) {
-  const normalizedQuery = query.trim().toLowerCase()
+/** Teams a cheer enrollment can move to, by name. */
+export function getCheerTeamOptions(teams: CheerBillingRecord[]) {
+  return teams
+    .map((team) => ({ value: team.teamId, label: team.teamName }))
+    .sort((first, second) => first.label.localeCompare(second.label))
+}
 
-  if (!normalizedQuery) {
-    return true
-  }
-
-  return [
-    enrollment.enrollmentId,
-    enrollment.athleteName,
-    enrollment.parentName,
-    enrollment.parentPhone,
-    enrollment.className,
-    enrollment.scheduleLabel,
-    enrollment.status,
-  ]
-    .filter(Boolean)
-    .some((value) => String(value).toLowerCase().includes(normalizedQuery))
+/** Suggests a team other than the current one, when there is one. */
+export function getInitialCheerReassignmentTeamId(
+  enrollment: CheerEnrollmentDisplayRecord,
+  teams: CheerBillingRecord[]
+) {
+  return (
+    teams.find((team) => team.teamId !== enrollment.teamId)?.teamId ??
+    teams[0]?.teamId ??
+    ""
+  )
 }

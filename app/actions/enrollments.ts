@@ -6,6 +6,7 @@ import type Stripe from "stripe"
 
 import { logActivity, logAdminResult } from "@/lib/account/activity-log"
 import { getScheduleCapacity, setEnrollmentWaitlisted } from "@/lib/account/capacity"
+import { cancelEnrollmentBilling, describeCanceledBilling } from "@/lib/account/enrollment-cancellation"
 import { clearEndedClassBilling } from "@/lib/account/payments"
 import { expireOpenCheckouts, isClosedEnrollment } from "@/lib/account/subscription-state"
 import { getAccountSession, getParentForUser, requireAdminSession, familyPermissionMessages, hasFamilyPermission } from "@/lib/account/auth"
@@ -116,6 +117,7 @@ type EnrollmentDecisionRecord = {
   schedule_id?: string | number | null
   status?: string | null
   stripe_customer_id?: string | null
+  stripe_subscription_id?: string | null
   Athletes?: EnrollmentDecisionAthlete | EnrollmentDecisionAthlete[] | null
   ClassSchedules?:
     | EnrollmentDecisionSchedule
@@ -127,6 +129,7 @@ type EnrollmentDecisionContext = {
   enrollmentId: string
   athleteId: string | null
   stripeCustomerId: string | null
+  stripeSubscriptionId: string | null
   previousStatus: string
   athleteName: string
   parentName: string
@@ -356,6 +359,7 @@ async function getEnrollmentDecisionContext(
         schedule_id,
         status,
         stripe_customer_id,
+        stripe_subscription_id,
         Athletes(
           first_name,
           last_name,
@@ -403,6 +407,7 @@ async function getEnrollmentDecisionContext(
       enrollmentId: String(enrollment.enrollment_id),
       athleteId: toId(enrollment.athlete_id),
       stripeCustomerId: enrollment.stripe_customer_id ?? null,
+      stripeSubscriptionId: enrollment.stripe_subscription_id ?? null,
       previousStatus: enrollment.status?.trim().toLowerCase() || "unknown",
       athleteName: getDisplayName(
         athlete?.first_name,
@@ -516,18 +521,40 @@ async function updateEnrollmentStatus(
     }
   }
 
+  // Billing ends before the status is saved, so a closed enrollment never keeps
+  // charging. If Stripe fails, nothing changes and staff can try again.
+  const { stripeCustomerId, stripeSubscriptionId } = contextResult.context
+  const closing = isClosedEnrollment(nextStatus)
+  let canceledSubscriptionIds: string[] = []
+
+  if (closing) {
+    const billing = await cancelEnrollmentBilling({
+      kind: "class",
+      enrollmentId: normalizedEnrollmentId,
+      billing: {
+        customerId: stripeCustomerId,
+        subscriptionIds: stripeSubscriptionId ? [stripeSubscriptionId] : [],
+      },
+    })
+
+    if (!billing.ok) return billing
+    canceledSubscriptionIds = billing.canceledIds
+  }
+
   const { error } = await supabase
     .from("Enrollments")
     .update({
       status: nextStatus,
       ...(hasCheerEnrollment ? { payment_status: "payment_not_required" } : {}),
+      // Stripe's own update can take a moment to arrive.
+      ...(closing && stripeSubscriptionId ? { subscription_status: "canceled" } : {}),
     })
     .eq("enrollment_id", normalizedEnrollmentId)
 
   if (error) {
     return {
       ok: false,
-      message: error.message,
+      message: `${error.message}${describeCanceledBilling(canceledSubscriptionIds)}`,
     }
   }
 
@@ -537,8 +564,8 @@ async function updateEnrollmentStatus(
   try {
     if (nextStatus === "approved") {
       await clearEndedClassBilling(normalizedEnrollmentId)
-    } else if (isClosedEnrollment(nextStatus)) {
-      await expireOpenCheckouts(contextResult.context.stripeCustomerId, "class", normalizedEnrollmentId)
+    } else if (closing) {
+      await expireOpenCheckouts(stripeCustomerId, "class", normalizedEnrollmentId)
     }
   } catch (billingError) {
     console.error("Class billing could not be updated after a status change", billingError)
@@ -556,11 +583,15 @@ async function updateEnrollmentStatus(
     entityType: "enrollment",
     entityId: normalizedEnrollmentId,
     summary: `Marked ${contextResult.context.athleteName}'s ${contextResult.context.className} enrollment ${nextStatus} (was ${contextResult.context.previousStatus})`,
-    details: { previousStatus: contextResult.context.previousStatus, status: nextStatus },
+    details: {
+      previousStatus: contextResult.context.previousStatus,
+      status: nextStatus,
+      ...(canceledSubscriptionIds.length ? { canceledSubscriptionIds } : {}),
+    },
   })
 
   const actor = session.roles.includes("owner") ? "owner" : "admin"
-  const baseMessage = `Enrollment ${nextStatus} by ${actor}.`
+  const baseMessage = `Enrollment ${nextStatus} by ${actor}.${describeCanceledBilling(canceledSubscriptionIds)}`
   let emailMessage: string | null = null
   let warning = billingWarning
 

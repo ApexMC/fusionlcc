@@ -18,7 +18,7 @@ import {
   type SubscriptionLinkKind,
   type SubscriptionLinkRole,
 } from "@/lib/account/subscription-link"
-import { expireOpenCheckouts } from "@/lib/account/subscription-state"
+import { cancelSubscriptionNow, expireOpenCheckouts } from "@/lib/account/subscription-state"
 import type { AthleteRecord, CheerEnrollmentRecord, CheerTeamRecord, EnrollmentRecord, ParentRecord } from "@/lib/account/types"
 import { getStripe, getSubscriptionPeriod } from "@/lib/stripe/server"
 import { createAdminClient } from "@/lib/supabase/admin"
@@ -183,7 +183,8 @@ async function getOpenEnrollments(teams: CheerTeamRecord[]) {
 /**
  * Subscriptions Stripe can still charge that no enrollment uses. Staff create
  * these in the Stripe Dashboard, and the family cannot see them until they are
- * linked. Not cached, so a link or a new subscription shows right away.
+ * linked. Others outlive a canceled enrollment and should be canceled too. Not
+ * cached, so a link, a cancellation, or a new subscription shows right away.
  */
 export async function getUnlinkedSubscriptions(): Promise<UnlinkedSubscriptionsData> {
   // Read Stripe before the database: a checkout that finishes in between is
@@ -369,9 +370,9 @@ async function saveCheerLink(
 }
 
 /** Null when Stripe has no such subscription. */
-async function retrieveSubscription(subscriptionId: string) {
+async function retrieveSubscription(subscriptionId: string, params?: Stripe.SubscriptionRetrieveParams) {
   try {
-    return await getStripe().subscriptions.retrieve(subscriptionId)
+    return await getStripe().subscriptions.retrieve(subscriptionId, params)
   } catch (error) {
     if (isMissingResource(error)) return null
     throw error
@@ -462,4 +463,37 @@ export async function linkSubscriptionToEnrollment({
   }
 
   return { ok: true, role: check.role, complete: check.complete, customerId, parentCustomer }
+}
+
+export type CancelUnlinkedSubscriptionResult =
+  | { ok: false; message: string }
+  | { ok: true; customerId: string; customerName: string | null; previousStatus: string }
+
+/**
+ * Ends a running subscription that no enrollment uses. A linked one is refused:
+ * its enrollment has to change with it, and cheer bills in pairs.
+ */
+export async function cancelUnlinkedSubscription(subscriptionId: string): Promise<CancelUnlinkedSubscriptionResult> {
+  const subscription = await retrieveSubscription(subscriptionId, { expand: ["customer"] })
+  if (!subscription) return { ok: false, message: "This subscription was not found in Stripe." }
+
+  if (isEndedSubscription(subscription.status)) {
+    return { ok: false, message: "This subscription has already ended in Stripe. Refresh the page to update the list." }
+  }
+
+  // Someone may have linked it since the page loaded.
+  const linkedTo = await findLinkedEnrollment(subscription.id)
+  if (linkedTo) {
+    return { ok: false, message: `This subscription is now linked to ${linkedTo}, so it was not canceled. Refresh the page to update the list.` }
+  }
+
+  await cancelSubscriptionNow(subscription)
+
+  const { customer } = subscription
+  return {
+    ok: true,
+    customerId: getStripeId(customer),
+    customerName: typeof customer === "string" || customer.deleted ? null : customer.name ?? customer.email,
+    previousStatus: subscription.status,
+  }
 }

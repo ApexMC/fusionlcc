@@ -152,7 +152,7 @@ export function checkSubscriptionLink(
     // The webhook cancels any subscription on a class that cheer covers.
     if (enrollment.paymentStatus === "payment_not_required") {
       return refuse(
-        "Cheer covers this class, so the site would cancel the subscription. Cancel it in Stripe instead."
+        "Cheer covers this class, so the site would cancel the subscription. Cancel it instead."
       )
     }
 
