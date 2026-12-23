@@ -2,6 +2,7 @@ import "server-only"
 
 import { getAccountSession, normalizeFamilyAccessLevel, type FamilyAccessLevel } from "@/lib/account/auth"
 import { fetchAllRows, isSchemaCompatibilityError } from "@/lib/account/pagination"
+import type { LinkedFamily } from "@/lib/account/parent-enrollments"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 export type AuthorizedAccount = {
@@ -53,4 +54,33 @@ export async function getAuthorizedAccountsForFamily(primaryUserId: string): Pro
       accessLevel: normalizeFamilyAccessLevel(link.access_level),
     }
   }))
+}
+
+/**
+ * The family this user is an authorized account on, or null for a primary
+ * parent. Callers check access first.
+ */
+export async function getLinkedFamilyForUser(
+  userId: string
+): Promise<(LinkedFamily & { accessLevel: FamilyAccessLevel }) | null> {
+  const admin = createAdminClient()
+  // Select every column: access_level is missing until its migration runs.
+  const { data: link, error } = await admin.from("AuthorizedAccounts").select("*")
+    .eq("authorized_user_id", userId)
+    .maybeSingle<{ primary_user_id: string; access_level?: string | null }>()
+  if (error) throw new Error(error.message)
+  if (!link) return null
+
+  const { data: primary, error: primaryError } = await admin.from("Parents")
+    .select("parent_id,first_name,last_name")
+    .eq("user_id", link.primary_user_id)
+    .maybeSingle<{ parent_id: string | number; first_name: string | null; last_name: string | null }>()
+  if (primaryError) throw new Error(primaryError.message)
+  if (!primary) return null
+
+  return {
+    parentId: String(primary.parent_id),
+    name: [primary.first_name, primary.last_name].filter(Boolean).join(" ") || `Family #${primary.parent_id}`,
+    accessLevel: normalizeFamilyAccessLevel(link.access_level),
+  }
 }

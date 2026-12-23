@@ -12,18 +12,20 @@ import {
 import { AccountDashboardFrame, AccountSectionHeader } from "@/components/account/dashboard_navigation"
 import { adminDashboardRoutes } from "@/components/account/dashboard_routes"
 import { EnrollmentStatusBadge } from "@/components/account/enrollment_status_badge"
+import { LinkedFamilyLink } from "@/components/account/parents/payment_status_badge"
 import { ListRowsSkeleton, LoadingRegion } from "@/components/account/skeletons"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { formatPhoneNumber } from "@/functions/shared_functions"
 import { getActivityEntries } from "@/lib/account/activity-log"
 import { getFamilyAttendanceSummaries } from "@/lib/account/attendance-data"
-import { getAuthorizedAccountsForFamily } from "@/lib/account/authorized-accounts"
+import { getAuthorizedAccountsForFamily, getLinkedFamilyForUser } from "@/lib/account/authorized-accounts"
 import { formatBillingMoney } from "@/lib/account/customer-billing-types"
 import { fetchParentEnrollmentData } from "@/lib/account/data/parent"
 import { familyAccessLevelDetails } from "@/lib/account/family-access"
 import { getFamilyNotes } from "@/lib/account/family-notes"
 import { getFamilyCustomerIds, getFamilyStripeSummary } from "@/lib/account/family-stripe"
+import type { LinkedFamily } from "@/lib/account/parent-enrollments"
 import { fetchCoachProfiles } from "@/lib/account/data/time-clock"
 import { organizationTimeZone } from "@/lib/date_keys"
 import { createAdminClient } from "@/lib/supabase/admin"
@@ -87,7 +89,11 @@ function sumByCurrency<T>(items: T[], currency: (item: T) => string, amount: (it
   return [...totals]
 }
 
-async function FamilyBilling({ parent, familyName }: { parent: FamilyParent; familyName: string }) {
+async function FamilyBilling({ parent, familyName, linkedFamily }: {
+  parent: FamilyParent
+  familyName: string
+  linkedFamily: LinkedFamily | null
+}) {
   const parentId = String(parent.parent_id)
 
   let summary
@@ -107,7 +113,9 @@ async function FamilyBilling({ parent, familyName }: { parent: FamilyParent; fam
     return (
       <SectionCard title="Billing" icon={CreditCard}>
         <p className="text-sm text-muted-foreground">
-          This family has no Stripe billing account yet. One is created at their first checkout.
+          {linkedFamily ? (
+            <>Billing for this person&apos;s family, including anything they pay for, is on the family page for <LinkedFamilyLink linkedFamily={linkedFamily} />.</>
+          ) : "This family has no Stripe billing account yet. One is created at their first checkout."}
         </p>
       </SectionCard>
     )
@@ -120,6 +128,11 @@ async function FamilyBilling({ parent, familyName }: { parent: FamilyParent; fam
   const balances = sumByCurrency(summary.accounts.filter((account) => !account.deleted), (account) => account.currency, (account) => account.balance)
   const failedTotals = sumByCurrency(failed, (invoice) => invoice.currency, (invoice) => invoice.amountRemaining)
   const cards = summary.accounts.flatMap((account) => account.cards.map((card) => ({ ...card, customerId: account.customerId })))
+  const otherMethods = summary.accounts.flatMap((account) => account.otherMethods.map((method) => ({ ...method, customerId: account.customerId })))
+  const payers = summary.accounts.flatMap((account) => {
+    const payer = account.name && account.email ? `${account.name} (${account.email})` : account.name ?? account.email
+    return payer ? [{ customerId: account.customerId, payer }] : []
+  })
   const creditAccounts = summary.accounts
     .filter((account) => !account.deleted)
     .map((account) => ({ customerId: account.customerId, label: account.email ? `${account.label} (${account.email})` : account.label }))
@@ -140,6 +153,16 @@ async function FamilyBilling({ parent, familyName }: { parent: FamilyParent; fam
           This family is billed through {summary.accounts.length} Stripe customers. Totals below cover all of them.
         </p>
       ) : null}
+      {payers.length ? (
+        <ul className="mb-3 text-sm">
+          {payers.map(({ customerId, payer }) => (
+            <li key={customerId} className="break-words">
+              <span className="text-muted-foreground">{multipleAccounts ? `${accountLabel(customerId)} billed to` : "Billed to"}</span>{" "}
+              {payer}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-lg border bg-background p-3">
           <div className="text-xs text-muted-foreground">Account balance</div>
@@ -148,8 +171,10 @@ async function FamilyBilling({ parent, familyName }: { parent: FamilyParent; fam
           </div>
         </div>
         <div className="rounded-lg border bg-background p-3">
-          <div className="text-xs text-muted-foreground">{cards.length > 1 ? "Cards on file" : "Card on file"}</div>
-          {cards.length ? (
+          <div className="text-xs text-muted-foreground">
+            {cards.length + otherMethods.length > 1 ? "Payment methods on file" : "Payment method on file"}
+          </div>
+          {cards.length || otherMethods.length ? (
             <ul className="mt-1 space-y-1">
               {cards.map((card) => (
                 <li key={card.paymentMethodId}>
@@ -162,6 +187,18 @@ async function FamilyBilling({ parent, familyName }: { parent: FamilyParent; fam
                     Expires {card.expMonth}/{card.expYear}
                     {card.source === "subscription" ? " · Used by a subscription" : " · Default"}
                     {multipleAccounts ? ` · ${accountLabel(card.customerId)}` : ""}
+                  </div>
+                </li>
+              ))}
+              {otherMethods.map((method) => (
+                <li key={method.paymentMethodId}>
+                  <div className="text-lg font-semibold">{method.label}</div>
+                  <div className="break-words text-xs text-muted-foreground">
+                    {[
+                      method.detail,
+                      method.source === "subscription" ? "Used by a subscription" : "Default",
+                      multipleAccounts ? accountLabel(method.customerId) : null,
+                    ].filter(Boolean).join(" · ")}
                   </div>
                 </li>
               ))}
@@ -292,11 +329,15 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ p
   if (!parent) notFound()
 
   const familyName = [parent.first_name, parent.last_name].filter(Boolean).join(" ") || `Family #${parent.parent_id}`
-  const [enrollmentData, authorizedAccounts, attendance, notes] = await Promise.all([
+  const [enrollmentData, authorizedAccounts, attendance, notes, linkedFamily] = await Promise.all([
     parent.user_id ? fetchParentEnrollmentData(parent.user_id) : null,
     parent.user_id ? getAuthorizedAccountsForFamily(parent.user_id).catch(() => []) : [],
     parent.user_id ? getFamilyAttendanceSummaries(parent.user_id).catch(() => null) : null,
     getFamilyNotes(parentId),
+    parent.user_id ? getLinkedFamilyForUser(parent.user_id).catch((linkError) => {
+      console.error("The linked family could not be loaded", linkError)
+      return null
+    }) : null,
   ])
   const noteAuthors = await fetchCoachProfiles(notes.notes.flatMap((note) => (note.createdBy ? [note.createdBy] : [])))
   const address = [parent.address, [parent.city, parent.state].filter(Boolean).join(", "), parent.zip_code]
@@ -314,10 +355,18 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ p
         backLabel="Customers"
       />
 
+      {linkedFamily ? (
+        <p className="rounded-lg border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
+          {familyName} is an authorized account ({familyAccessLevelDetails[linkedFamily.accessLevel].label.toLowerCase()})
+          on another family. Their athletes, enrollments, and billing are on the family page for{" "}
+          <LinkedFamilyLink linkedFamily={linkedFamily} />.
+        </p>
+      ) : null}
+
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <SectionCard title="Contacts" icon={Users}>
           <div className="space-y-3 text-sm">
-            <div className="font-semibold">{familyName} <span className="font-normal text-muted-foreground">· Primary</span></div>
+            <div className="font-semibold">{familyName} <span className="font-normal text-muted-foreground">· {linkedFamily ? "Authorized account" : "Primary"}</span></div>
             <div className="flex items-center gap-2"><Mail className="size-4 text-muted-foreground" />{parent.email ?? "No email"}</div>
             <div className="flex items-center gap-2"><Phone className="size-4 text-muted-foreground" />{parent.phone ? formatPhoneNumber(String(parent.phone)) : "No phone"}</div>
             <div className="flex items-center gap-2"><MapPin className="size-4 text-muted-foreground" />{address || "No address"}</div>
@@ -392,7 +441,11 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ p
               })}
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">No athletes on this family account.</p>
+            <p className="text-sm text-muted-foreground">
+              {linkedFamily ? (
+                <>Athletes are on the family page for <LinkedFamilyLink linkedFamily={linkedFamily} />.</>
+              ) : "No athletes on this family account."}
+            </p>
           )}
         </SectionCard>
       </div>
@@ -406,7 +459,7 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ p
           </SectionCard>
         }
       >
-        <FamilyBilling parent={parent} familyName={familyName} />
+        <FamilyBilling parent={parent} familyName={familyName} linkedFamily={linkedFamily} />
       </Suspense>
 
       <div className="grid gap-6 lg:grid-cols-2">

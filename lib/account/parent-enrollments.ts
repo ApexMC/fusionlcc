@@ -96,6 +96,12 @@ export type ParentAthleteSummary = {
   cheerEnrollments: ParentAthleteCheerEnrollment[]
 }
 
+/**
+ * The family an authorized account belongs to. Athletes, enrollments, and
+ * billing live on that family's primary parent, not on this person's record.
+ */
+export type LinkedFamily = { parentId: string; name: string }
+
 function normalizeStatus(status: string | null | undefined) {
   return (status ?? "").trim().toLowerCase()
 }

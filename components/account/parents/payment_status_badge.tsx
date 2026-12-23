@@ -1,6 +1,9 @@
+import Link from "next/link"
+
 import { Badge } from "@/components/ui/badge"
 import {
   enrollmentPaymentStatusDetails,
+  type LinkedFamily,
   type ParentPaymentStatus,
 } from "@/lib/account/parent-enrollments"
 
@@ -37,5 +40,36 @@ export function PaymentStatusBadge({
     <Badge variant={paymentStatusVariants[status]} title={details.description} className={className}>
       {details.label}
     </Badge>
+  )
+}
+
+/**
+ * A customer's payment status. An authorized account with no enrollments of
+ * its own shows that instead of "No enrollments", which reads as not paying.
+ */
+export function CustomerStatusBadge({
+  status,
+  linkedFamily,
+}: {
+  status: ParentPaymentStatus
+  linkedFamily?: LinkedFamily | null
+}) {
+  if (!linkedFamily || status !== "no_enrollments") return <PaymentStatusBadge status={status} />
+
+  return (
+    <Badge variant="outline" title={`Enrollments and billing are on ${linkedFamily.name}'s family page.`}>
+      Authorized account
+    </Badge>
+  )
+}
+
+export function LinkedFamilyLink({ linkedFamily }: { linkedFamily: LinkedFamily }) {
+  return (
+    <Link
+      className="font-medium underline underline-offset-4"
+      href={`/account/admin/customers/${encodeURIComponent(linkedFamily.parentId)}`}
+    >
+      {linkedFamily.name}
+    </Link>
   )
 }

@@ -14,6 +14,15 @@ export type CardOnFile = {
   expiresSoon: boolean
 }
 
+/** A saved way to pay that is not a card, such as Link or a bank account. */
+export type OtherMethodOnFile = {
+  paymentMethodId: string
+  label: string
+  /** The Link email or the end of the account number, when Stripe has one. */
+  detail: string | null
+  source: CardOnFile["source"]
+}
+
 // Subscriptions whose next renewal will charge their card.
 const billingSubscriptionStatuses = new Set(["active", "trialing", "past_due", "unpaid"])
 
@@ -64,4 +73,29 @@ export function getCardsOnFile(
   }
 
   return [...cards.values()]
+}
+
+/** Like getCardsOnFile, for the methods it leaves out because they are not cards. */
+export function getOtherMethodsOnFile(
+  customer: Stripe.Customer | Stripe.DeletedCustomer,
+  subscriptions: Stripe.Subscription[]
+): OtherMethodOnFile[] {
+  const methods = new Map<string, OtherMethodOnFile>()
+  const add = (method: string | Stripe.PaymentMethod | null | undefined, source: CardOnFile["source"]) => {
+    if (!method || typeof method === "string" || method.card || methods.has(method.id)) return
+    const last4 = method.us_bank_account?.last4 ?? method.sepa_debit?.last4
+    methods.set(method.id, {
+      paymentMethodId: method.id,
+      label: method.us_bank_account?.bank_name ?? method.type.replaceAll("_", " ").replace(/^\w/, (letter) => letter.toUpperCase()),
+      detail: last4 ? `•••• ${last4}` : method.link?.email ?? null,
+      source,
+    })
+  }
+
+  if (!customer.deleted) add(customer.invoice_settings?.default_payment_method, "default")
+  for (const subscription of subscriptions) {
+    if (billingSubscriptionStatuses.has(subscription.status)) add(subscription.default_payment_method, "subscription")
+  }
+
+  return [...methods.values()]
 }

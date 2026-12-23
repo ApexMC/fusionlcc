@@ -5,12 +5,14 @@ import { ArrowUpDown } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ParentActions } from "@/components/account/parents/parent_actions"
 import {
-  PaymentStatusBadge,
+  CustomerStatusBadge,
+  LinkedFamilyLink,
   paymentStatusDotClasses,
 } from "@/components/account/parents/payment_status_badge"
 import {
   ENROLLMENT_PAYMENT_STATUSES,
   enrollmentPaymentStatusDetails,
+  type LinkedFamily,
   type ParentAthleteSummary,
   type ParentPaymentStatus,
 } from "@/lib/account/parent-enrollments"
@@ -40,6 +42,8 @@ export type Parent = {
   stripe_customer_id?: string | null;
   athletes?: ParentAthleteSummary[];
   payment?: CustomerPaymentSummary;
+  /** Set when this person is an authorized account on another family. */
+  linkedFamily?: LinkedFamily | null;
   [key: string]: unknown;
 }
 
@@ -146,14 +150,19 @@ export const columns: ColumnDef<Parent>[] = [
     accessorFn: (parent) => paymentSeverity(parent.payment?.status),
     header: ({ column }) => <SortableHeader label="Payment" column={column} />,
     cell: ({ row }) => {
-      const payment = row.original.payment
+      const { payment, linkedFamily } = row.original
       if (!payment) return null
       const counts = getPaymentCountsText(payment.enrollments)
 
       return (
         <div className="flex flex-col items-start gap-1">
-          <PaymentStatusBadge status={payment.status} />
+          <CustomerStatusBadge status={payment.status} linkedFamily={linkedFamily} />
           {counts ? <span className="text-xs text-muted-foreground">{counts}</span> : null}
+          {linkedFamily ? (
+            <span className="text-xs text-muted-foreground">
+              Family: <LinkedFamilyLink linkedFamily={linkedFamily} />
+            </span>
+          ) : null}
         </div>
       )
     },

@@ -185,6 +185,7 @@ export function ParentActions({ parent }: { parent: Parent }) {
               ["State", parent.state],
               ["Zip", parent.zip_code],
               ["Stripe customer", parent.stripe_customer_id],
+              ...(parent.linkedFamily ? [["Authorized on family", parent.linkedFamily.name]] : []),
             ].map(([label, value]) => (
               <div key={String(label)} className="flex justify-between gap-4">
                 <dt className="text-muted-foreground">{label}</dt>

@@ -7,7 +7,7 @@ import { Download, ListFilter, MoreHorizontal, RefreshCw, X } from "lucide-react
 import { deleteAthlete } from "@/app/actions/athletes"
 import { columns, type Parent } from "./columns"
 import { EnrollmentStatusBadge } from "@/components/account/enrollment_status_badge"
-import { PaymentStatusBadge, paymentStatusDotClasses } from "@/components/account/parents/payment_status_badge"
+import { CustomerStatusBadge, LinkedFamilyLink, PaymentStatusBadge, paymentStatusDotClasses } from "@/components/account/parents/payment_status_badge"
 import { DataTable } from "./data-table"
 import { CustomerListSkeleton } from "./customer_list_skeleton"
 import { LoadingRegion } from "@/components/account/skeletons"
@@ -169,9 +169,11 @@ function buildPaymentExportRows(parents: Parent[], filters: CustomerFilters): Cs
       Family: getFamilyName(parent),
       Email: parent.email ?? "",
       Phone: parent.phone ?? "",
-      "Family payment status": parent.payment
-        ? enrollmentPaymentStatusDetails[parent.payment.status].label
-        : "",
+      "Family payment status": !parent.payment
+        ? ""
+        : parent.linkedFamily && parent.payment.status === "no_enrollments"
+          ? `Authorized account (family: ${parent.linkedFamily.name})`
+          : enrollmentPaymentStatusDetails[parent.payment.status].label,
     }
     const enrollments = (parent.payment?.enrollments ?? [])
       .filter((enrollment) => isHighlightedEnrollment(enrollment, filters))
@@ -470,7 +472,12 @@ function ParentAthleteDetails({
   if (!athletes.length) {
     return (
       <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-        No athletes are attached to this parent account.
+        {parent.linkedFamily ? (
+          <>
+            {getFamilyName(parent)} is an authorized account. Athletes, enrollments, and billing are on the
+            family page for <LinkedFamilyLink linkedFamily={parent.linkedFamily} />.
+          </>
+        ) : "No athletes are attached to this parent account."}
       </div>
     )
   }
@@ -866,7 +873,7 @@ export default function ParentList({
           )
         }
         renderMobileBadge={(parent) =>
-          parent.payment ? <PaymentStatusBadge status={parent.payment.status} /> : null
+          parent.payment ? <CustomerStatusBadge status={parent.payment.status} linkedFamily={parent.linkedFamily} /> : null
         }
         renderExpandedRow={(parent) => (
           <div className="space-y-3">

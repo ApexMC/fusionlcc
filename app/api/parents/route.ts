@@ -7,6 +7,7 @@ import {
   getEnrollmentPaymentStatus,
   isClassPaymentWaiverCheerEnrollment,
   isCurrentParentEnrollment,
+  type LinkedFamily,
   type ParentAthleteSummary,
   type ParentEnrollmentPaymentRow,
 } from "@/lib/account/parent-enrollments"
@@ -32,7 +33,13 @@ type ParentRow = {
   phone?: string | null
   balance?: number | string | null
   athletes?: ParentAthleteSummary[]
+  linkedFamily?: LinkedFamily | null
   [key: string]: unknown
+}
+
+type AuthorizedAccountRow = {
+  authorized_user_id: string
+  primary_user_id: string
 }
 
 type AthleteRow = {
@@ -157,6 +164,10 @@ function readPositiveInt(value: string | null, fallback: number) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
 }
 
+function getFamilyName(parent: ParentRow) {
+  return [parent.first_name, parent.last_name].filter(Boolean).join(" ") || `Family #${parent.parent_id}`
+}
+
 function getCustomerSearchText(parent: ParentRow) {
   return [
     parent.parent_id, parent.user_id, parent.first_name, parent.last_name, parent.email,
@@ -188,7 +199,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const [parents, athletes, enrollmentRows, cheerRows, classes, teams, cheerSchedules] = await Promise.all([
+    const [parents, athletes, enrollmentRows, cheerRows, classes, teams, cheerSchedules, familyLinks] = await Promise.all([
       readRows<ParentRow>("Parents", "parent_id", parentColumns),
       readRows<AthleteRow>("Athletes", "athlete_id", "athlete_id,parent_id,user_id,first_name,last_name,dob,shirt_size", "athlete_id,parent_id,first_name,last_name,dob,shirt_size"),
       readRows<EnrollmentRow>("Enrollments", "enrollment_id", `${classEnrollmentColumns},ClassSchedules(schedule_id,class_id,day_of_week,start_time,end_time,Classes(class_id,class_name,type))`, classEnrollmentFallbackColumns, inactiveStatuses),
@@ -196,6 +207,11 @@ export async function GET(request: NextRequest) {
       readRows<ClassRow>("Classes", "class_id", "class_id,class_name,type"),
       readRows<CheerTeamRow>("CheerTeams", "team_id", "team_id,team_name"),
       readRows<ScheduleRow>("CheerSchedules", "schedule_id", "schedule_id,team_id,day_of_week,start_time,end_time"),
+      // The list is still useful without these links, so never fail it for them.
+      readRows<AuthorizedAccountRow>("AuthorizedAccounts", "account_id", "account_id,authorized_user_id,primary_user_id").catch((error) => {
+        console.error("Authorized accounts could not be loaded for the customer list", error)
+        return []
+      }),
     ])
 
     const enrollmentsByAthlete = groupByAthlete(enrollmentRows.filter(isCurrentParentEnrollment))
@@ -259,7 +275,14 @@ export async function GET(request: NextRequest) {
       athletesByParent.set(parentId, group)
     }
 
+    const parentsByUser = new Map(parents.flatMap((parent) => parent.user_id ? [[parent.user_id, parent] as const] : []))
+    const linkedFamilyByUser = new Map(familyLinks.flatMap((link) => {
+      const primary = parentsByUser.get(link.primary_user_id)
+      return primary ? [[link.authorized_user_id, { parentId: String(primary.parent_id), name: getFamilyName(primary) }] as const] : []
+    }))
+
     for (const parent of parents) {
+      parent.linkedFamily = linkedFamilyByUser.get(parent.user_id ?? "") ?? null
       parent.phone = parent.phone ? formatPhoneNumber(parent.phone) : parent.phone
       parent.balance = typeof parent.balance === "number" ? `$${parent.balance.toFixed(2)}` : parent.balance || "$0.00"
       parent.athletes = (athletesByParent.get(String(parent.parent_id)) ?? [])
@@ -293,15 +316,19 @@ export async function GET(request: NextRequest) {
     const searched = search.trim()
       ? scoped.filter((parent) => matchesSearchQuery(getCustomerSearchText(parent), search))
       : scoped
+    // An authorized account's enrollments are on its family's record, so it is
+    // not a customer without enrollments.
+    const matchesPayment = (parent: (typeof scoped)[number], filter: CustomerPaymentFilter) =>
+      !(filter === "no_enrollments" && parent.linkedFamily) && matchesPaymentFilter(parent.payment.enrollments, filter)
     const summaryCounts = Object.fromEntries(CUSTOMER_PAYMENT_FILTERS.map((filter) => {
-      const matches = searched.filter((parent) => matchesPaymentFilter(parent.payment.enrollments, filter))
+      const matches = searched.filter((parent) => matchesPayment(parent, filter))
       return [filter, {
         families: matches.length,
         enrollments: matches.flatMap((parent) => parent.payment.enrollments)
           .filter((enrollment) => isPaymentFilterMatch(enrollment, filter)).length,
       }]
     })) as Record<CustomerPaymentFilter, { families: number; enrollments: number }>
-    const matched = searched.filter((parent) => matchesPaymentFilter(parent.payment.enrollments, paymentFilter))
+    const matched = searched.filter((parent) => matchesPayment(parent, paymentFilter))
     const exportAll = params.get("export") === "1"
     const pageSize = Math.min(readPositiveInt(params.get("pageSize"), 25), maxPageSize)
     const pageCount = Math.max(1, Math.ceil(matched.length / pageSize))

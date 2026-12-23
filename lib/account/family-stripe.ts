@@ -3,7 +3,7 @@ import "server-only"
 import type Stripe from "stripe"
 
 import { fetchAllRows } from "@/lib/account/pagination"
-import { getCardsOnFile, type CardOnFile } from "@/lib/account/stripe-cards"
+import { getCardsOnFile, getOtherMethodsOnFile, type CardOnFile, type OtherMethodOnFile } from "@/lib/account/stripe-cards"
 import { getRunningSubscriptions } from "@/lib/account/subscription-state"
 import { getStripe } from "@/lib/stripe/server"
 import { createAdminClient } from "@/lib/supabase/admin"
@@ -29,11 +29,14 @@ export type FamilyInvoice = {
 export type FamilyBillingAccount = {
   customerId: string
   label: string
+  /** Who Stripe bills. This can be an authorized account, not the primary parent. */
+  name: string | null
   email: string | null
   /** Stripe sign: negative is credit the family can use. */
   balance: number
   currency: string
   cards: CardOnFile[]
+  otherMethods: OtherMethodOnFile[]
   deleted: boolean
 }
 
@@ -157,10 +160,12 @@ export async function getFamilyStripeSummary(customerIds: string[]): Promise<Fam
     const account: FamilyBillingAccount = {
       customerId,
       label: customerIds.length > 1 ? `Billing account ${index + 1}` : "Family billing",
+      name: customer.deleted ? null : customer.name ?? null,
       email: customer.deleted ? null : customer.email ?? null,
       balance: customer.deleted ? 0 : customer.balance,
       currency: (customer.deleted ? null : customer.currency) ?? "usd",
       cards: getCardsOnFile(customer, subscriptions.data, now),
+      otherMethods: getOtherMethodsOnFile(customer, subscriptions.data),
       deleted: Boolean(customer.deleted),
     }
     return { account, invoices: invoices.data, subscriptions: subscriptions.data }
