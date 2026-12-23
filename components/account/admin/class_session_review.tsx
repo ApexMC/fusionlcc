@@ -23,6 +23,9 @@ import { UpcomingSessionsPanel } from "@/components/account/admin/session_review
 import { useAttendanceWork } from "@/components/account/admin/session_review/attendance_work"
 import { attendanceFilterOptions, sortOptions, selectControlClassName, type AttendanceFilter, type SortKey, type SortDirection, type FilterOption, getDefaultDateRange, getSessionTime, getTimeInputValue, getSessionDurationMinutes, getAttendanceSummary, matchesAttendanceFilter, getScheduleFilterValue, isFutureScheduledSession, getParentEmailCount, matchesSearch, isInDateRange, compareText, compareSessions, getDefaultSortDirection, shouldIgnoreRowClick } from "@/components/account/admin/session_review/helpers"
 
+// Clears the menus that stay at the top of the page.
+const sessionScrollMargin = "scroll-mt-[calc(var(--account-sticky-top,5rem)+0.75rem)]"
+
 export function SessionReview({
   sessions,
   canCancelSessions = false,
@@ -79,6 +82,9 @@ export function SessionReview({
   const router = useRouter()
   const { toast } = useToast()
   const attendanceWork = useAttendanceWork()
+  const cardRef = React.useRef<HTMLDivElement>(null)
+  // Set when a session opens, so the page scrolls to it once it is on screen.
+  const scrollToSessionRef = React.useRef(initialSessionId ?? null)
   const unsavedSessions = sessions.filter((session) =>
     attendanceWork.unsavedSessionIds.includes(session.sessionId)
   )
@@ -215,6 +221,26 @@ export function SessionReview({
   )
     ? expandedSessionId
     : null
+
+  // Opening a session closes the one before it, which can move the new one off
+  // screen. A link to a session would otherwise stop at the filters above it.
+  React.useEffect(() => {
+    const sessionId = scrollToSessionRef.current
+    scrollToSessionRef.current = null
+    if (!sessionId || sessionId !== visibleExpandedSessionId) return
+
+    // The phone and wide layouts are both in the page; only one is displayed.
+    const rows = cardRef.current?.querySelectorAll<HTMLElement>("[data-session-row]") ?? []
+    Array.from(rows)
+      .find((row) => row.dataset.sessionRow === sessionId && row.getClientRects().length)
+      ?.scrollIntoView({ block: "start" })
+  }, [visibleExpandedSessionId])
+
+  // The open session shows this in its own bar. Repeating it above the athletes
+  // would push them down at the first mark, under the next tap.
+  const unsavedElsewhere = unsavedSessions.filter(
+    (session) => session.sessionId !== visibleExpandedSessionId
+  )
   const hasCustomDateRange =
     dateFrom !== defaultDateRange.dateFrom || dateTo !== defaultDateRange.dateTo
   const hasActiveFilters = Boolean(
@@ -228,8 +254,10 @@ export function SessionReview({
   const hasCustomSort = sortKey !== "date" || sortDirection !== "desc"
 
   function toggleSession(sessionId: string) {
+    const opening = expandedSessionId !== sessionId
     attendanceWork.forgetSaved(sessionId)
-    setExpandedSessionId((current) => (current === sessionId ? null : sessionId))
+    scrollToSessionRef.current = opening ? sessionId : null
+    setExpandedSessionId(opening ? sessionId : null)
   }
 
   function updateSort(nextSortKey: SortKey) {
@@ -410,11 +438,13 @@ export function SessionReview({
 
   return (
     <>
-    <Card className="w-full bg-white dark:bg-black">
+    {/* A card that hides its overflow would trap the sticky attendance bar. The
+        holiday theme already avoids that. */}
+    <Card ref={cardRef} className="w-full min-w-0 bg-white not-limitmas:overflow-clip dark:bg-black">
       <CardHeader>
         <CardTitle>{program === "cheer" ? "Cheer Practice Sessions" : "Class Sessions"}</CardTitle>
       </CardHeader>
-      <CardContent className="space-y-6 overscroll-contain pr-3 scrollbar-gutter:stable">
+      <CardContent className="space-y-6">
         {attendanceUnavailableReason ? <p role="status" className="text-sm text-amber-700 dark:text-amber-300">{attendanceUnavailableReason}</p> : null}
         <div className="space-y-4 bg-white dark:bg-black">
           <div className="flex items-center justify-between gap-3 md:hidden">
@@ -576,10 +606,10 @@ export function SessionReview({
             </Button>
           </div>
         </div>
-        {unsavedSessions.length ? (
+        {unsavedElsewhere.length ? (
           <p role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
             <span className="font-medium">Attendance not saved yet:</span>{" "}
-            {unsavedSessions
+            {unsavedElsewhere
               .map((session) => `${session.className}, ${formatDate(session.sessionDate)}`)
               .join("; ")}
             . Open each session and save before you leave this page.
@@ -593,14 +623,18 @@ export function SessionReview({
           onOpenChange={setUpcomingSessionsOpen}
           onCancelSession={requestCancelSession}
         />
-        <div className="max-h-[min(55rem,55svh)] min-h-0 overflow-y-auto space-y-3 md:hidden">
+        <div className="space-y-3 lg:hidden">
           {filteredSessions.length ? (
             filteredSessions.map((session) => {
               const isExpanded = visibleExpandedSessionId === session.sessionId
               const attendanceSummary = getAttendanceSummary(session)
 
               return (
-                <div key={session.sessionId} className="rounded-lg border p-3">
+                <div
+                  key={session.sessionId}
+                  data-session-row={session.sessionId}
+                  className={`rounded-lg border p-3 ${sessionScrollMargin}`}
+                >
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <div className="font-medium">
@@ -611,7 +645,7 @@ export function SessionReview({
                       </div>
                     </div>
                     <div className="flex flex-wrap justify-end gap-1.5">
-                      {attendanceWork.getWork(session.sessionId).dirty ? (
+                      {!isExpanded && attendanceWork.getWork(session.sessionId).dirty ? (
                         <Badge variant="warning">Not saved yet</Badge>
                       ) : null}
                       <Badge variant={getSessionStatusVariant(session.status)}>
@@ -619,7 +653,7 @@ export function SessionReview({
                       </Badge>
                     </div>
                   </div>
-                  <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                  <div className="mt-3 grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
                     <div>
                       <div className="text-xs font-medium text-muted-foreground">
                         {programLabel}
@@ -681,8 +715,8 @@ export function SessionReview({
             </div>
           )}
         </div>
-        <div className="hidden max-h-[min(55rem,55svh)] min-h-0 overflow-y-auto overscroll-contain md:block">
-          <Table>
+        <div className="hidden lg:block">
+          <Table containerClassName="overflow-visible">
           <TableHeader>
             <TableRow>
               <TableHead>
@@ -757,8 +791,9 @@ export function SessionReview({
                 return (
                   <React.Fragment key={session.sessionId}>
                     <TableRow
+                      data-session-row={session.sessionId}
                       aria-expanded={isExpanded}
-                      className="cursor-pointer"
+                      className={`cursor-pointer ${sessionScrollMargin}`}
                       onClick={(event) => {
                         if (shouldIgnoreRowClick(event)) {
                           return
@@ -774,9 +809,12 @@ export function SessionReview({
                         <div className="text-xs text-muted-foreground">
                           {getSessionTime(session)}
                         </div>
+                        {!isExpanded && attendanceWork.getWork(session.sessionId).dirty ? (
+                          <Badge variant="warning" className="mt-1">Not saved yet</Badge>
+                        ) : null}
                       </TableCell>
-                      <TableCell>{session.className}</TableCell>
-                      <TableCell>{getScheduleDisplay(session)}</TableCell>
+                      <TableCell className="whitespace-normal">{session.className}</TableCell>
+                      <TableCell className="whitespace-normal">{getScheduleDisplay(session)}</TableCell>
                       <TableCell>
                         <Badge variant={getSessionStatusVariant(session.status)}>
                           {formatSessionStatus(session.status)}
@@ -789,9 +827,6 @@ export function SessionReview({
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center justify-end gap-3">
-                          {attendanceWork.getWork(session.sessionId).dirty ? (
-                            <Badge variant="warning">Not saved yet</Badge>
-                          ) : null}
                           <span className="text-xs text-muted-foreground">
                             {attendanceSummary.reviewed} /{" "}
                             {attendanceSummary.total}

@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
 
 import Logo from "./Logo";
@@ -23,12 +24,14 @@ const Navbar = ({
   onMenuClose: () => void;
 }) => {
   const MenuIcon = isMenuOpen ? X : Menu;
+  // Account pages have buttons that would show through, but not be tappable.
+  const isSolid = usePathname().startsWith("/account") || isMenuOpen;
 
   return (
     // Above the sticky account menus (z-40), but below open dialogs (z-50).
     <div
       className={`w-full h-20 sticky top-0 z-45 ${
-        isMenuOpen
+        isSolid
           ? "bg-zinc-100 dark:bg-zinc-900"
           : "bg-linear-to-b from-zinc-100 dark:from-zinc-900 to-transparent"
       }`}

@@ -175,10 +175,10 @@ export function ClassBillingManager({
       <Card className="w-full bg-white dark:bg-black">
         <CardHeader>
           <CardTitle>Program Billing</CardTitle>
-          <CardAction className="md:hidden">{addButton}</CardAction>
+          <CardAction className="xl:hidden">{addButton}</CardAction>
         </CardHeader>
-        <CardContent className="max-h-[min(55rem,55svh)] min-h-0 overflow-y-auto overscroll-contain pr-3 [scrollbar-gutter:stable]">
-          <div className="space-y-3 md:hidden">
+        <CardContent className="xl:max-h-[min(55rem,55svh)] xl:min-h-0 xl:overflow-y-auto xl:overscroll-contain xl:pr-3 xl:[scrollbar-gutter:stable]">
+          <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:hidden">
             {classes.map((classRecord) => {
               const draft =
                 drafts[classRecord.classId] ?? getDefaultDraft(classRecord)
@@ -197,7 +197,7 @@ export function ClassBillingManager({
                       </div>
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-2">
-                      <div className="text-right">Bills on {draft.billingDay}th</div>
+                      <div className="text-right">Bills on the {draft.billingDay === 1 ? "1st" : `${draft.billingDay}th`}</div>
                       {isReady(draft) ? (
                         <Badge variant="success">ready</Badge>
                       ) : (
@@ -313,7 +313,7 @@ export function ClassBillingManager({
               )
             })}
           </div>
-          <div className="hidden rounded-md border md:block">
+          <div className="hidden rounded-md border xl:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -341,7 +341,7 @@ export function ClassBillingManager({
                               className: event.target.value,
                             })
                           }
-                          className="min-w-48"
+                          className="min-w-40"
                         />
                       </TableCell>
                       <TableCell>
@@ -366,7 +366,7 @@ export function ClassBillingManager({
                           }
                           rows={1}
                           placeholder="Class description"
-                          className="h-8 min-h-8 min-w-64 resize-y rounded-lg border border-input bg-background px-3 py-1.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                          className="h-8 min-h-8 min-w-48 resize-y pointer-coarse:min-h-11 rounded-lg border border-input bg-background px-3 py-1.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                         />
                       </TableCell>
                       <TableCell>
@@ -393,7 +393,7 @@ export function ClassBillingManager({
                             })
                           }
                           placeholder="price_..."
-                          className="min-w-48"
+                          className="min-w-40"
                         />
                       </TableCell>
                       <TableCell>

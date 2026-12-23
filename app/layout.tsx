@@ -57,7 +57,9 @@ export default async function RootLayout({
   const announcements = await getAnnouncements().catch(() => []);
 
   return (
-    <html lang="en" className={cn("font-sans", geist.variable)} suppressHydrationWarning>
+    // data-scroll-behavior turns smooth scrolling off while changing pages.
+    // Without it, a new page can open part way down, under the menus.
+    <html lang="en" data-scroll-behavior="smooth" className={cn("font-sans", geist.variable)} suppressHydrationWarning>
       <body className={inter.className}>
         <script dangerouslySetInnerHTML={{ __html: limitmasThemeScript }} />
         <ThemeProvider

@@ -1,6 +1,6 @@
 export const absenceLimits = { excused: 4, unexcused: 2 } as const
 
-type AttendanceCategory = "cheer" | "gymnastics" | "other"
+export type AttendanceCategory = "cheer" | "gymnastics" | "other"
 type AttendanceStatus = "present" | "absent" | "excused" | "late"
 export type AttendanceStanding = "over-limit" | "at-limit" | "approaching" | "within" | "no-records" | "not-applicable"
 export type AttendanceSeason = { id: string; name: string; startsOn: string; endsOn: string }
@@ -29,8 +29,10 @@ export type AbsenceTotals = {
   excused: number; unexcused: number; present: number; late: number
   incomplete: number; recorded: number; standing: AttendanceStanding
 }
+/** `key` is unique across teams and classes, whose ids can overlap. */
+export type AthleteProgram = { key: string; category: AttendanceCategory; name: string }
 export type AthleteAttendanceSummary = AttendanceAthlete & {
-  programs: string[]; programKeys: string[]; policyApplies: boolean
+  programs: AthleteProgram[]; policyApplies: boolean
   totals: Record<AttendanceCategory, AbsenceTotals>; standing: AttendanceStanding
   incomplete: number; history: AttendanceEvent[]
 }
@@ -129,11 +131,25 @@ export function buildAttendanceEvents({ sessions, enrollments, athletes, saved }
 }
 
 export function summarizeAthleteAttendance(data: Pick<AthleteAttendanceData, "athletes" | "events" | "cheerMemberships" | "today">, season: AttendanceSeason): AthleteAttendanceSummary[] {
-  const events = data.events.filter((event) => event.date && event.date >= season.startsOn && event.date <= season.endsOn && event.date <= data.today && !isCanceledSession(event.sessionStatus))
+  const seasonEvents = data.events.filter((event) => event.date && event.date >= season.startsOn && event.date <= season.endsOn && !isCanceledSession(event.sessionStatus))
+  const events = seasonEvents.filter((event) => event.date! <= data.today)
+  const memberships = data.cheerMemberships.filter((membership) => membership.active && (!membership.startsOn || membership.startsOn <= season.endsOn))
   const cheerAthletes = new Set([
-    ...data.cheerMemberships.filter((membership) => membership.active && (!membership.startsOn || membership.startsOn <= season.endsOn)).map((membership) => membership.athleteId),
+    ...memberships.map((membership) => membership.athleteId),
     ...events.filter((event) => event.category === "cheer").map((event) => event.athleteId),
   ])
+  // Teams and upcoming sessions count too, so new athletes are listed under
+  // their programs before the first session has passed.
+  const programsByAthlete = new Map<string, Map<string, AthleteProgram>>()
+  for (const { athleteId, category, programId, programName } of [
+    ...memberships.map((membership) => ({ ...membership, category: "cheer" as const })),
+    ...seasonEvents,
+  ]) {
+    const programs = programsByAthlete.get(athleteId) ?? new Map<string, AthleteProgram>()
+    const key = `${category}:${programId}`
+    programs.set(key, { key, category, name: programName })
+    programsByAthlete.set(athleteId, programs)
+  }
   const byAthlete = new Map<string, AttendanceEvent[]>()
   for (const event of events) {
     const history = byAthlete.get(event.athleteId) ?? []
@@ -161,8 +177,7 @@ export function summarizeAthleteAttendance(data: Pick<AthleteAttendanceData, "at
     const standing = policyApplies
       ? standings.sort((a, b) => standingPriority[a] - standingPriority[b])[0] ?? "no-records"
       : "not-applicable"
-    return { ...athlete, programs: [...new Set(history.map((event) => event.programName))],
-      programKeys: [...new Set(history.map((event) => `${event.category}:${event.programId}`))],
+    return { ...athlete, programs: [...(programsByAthlete.get(athlete.id)?.values() ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
       history, policyApplies, totals, standing,
       incomplete: Object.values(totals).reduce((sum, total) => sum + total.incomplete, 0) }
   }).sort((a, b) => standingPriority[a.standing] - standingPriority[b.standing] || b.incomplete - a.incomplete || a.name.localeCompare(b.name))

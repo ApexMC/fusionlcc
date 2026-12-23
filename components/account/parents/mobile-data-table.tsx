@@ -88,12 +88,12 @@ export function MobileDataTable<TData>({
   skeletonRowCount = 3,
 }: MobileDataTableProps<TData>) {
   return (
-    <CardContent className="w-full max-h-[min(38rem,65svh)] min-h-0 overflow-y-auto overscroll-contain scrollbar-gutter:stable">
-      <div className="space-y-3">
-        {loading ? (
-          <MobileRowsSkeleton rows={skeletonRowCount} />
-        ) : rows.length ? (
-          rows.map((row) => {
+    <CardContent className="w-full">
+      {loading ? (
+        <MobileRowsSkeleton rows={skeletonRowCount} />
+      ) : rows.length ? (
+        <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
+          {rows.map((row) => {
             const rowId = getRowId?.(row.original) ?? row.id
             const isExpanded = expandedRowId === rowId
             const expandedContent = isExpanded ? renderExpandedRow?.(row.original) : null
@@ -196,13 +196,13 @@ export function MobileDataTable<TData>({
                 ) : null}
               </div>
             )
-          })
-        ) : (
-          <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-            {emptyState ?? "No results."}
-          </div>
-        )}
-      </div>
+          })}
+        </div>
+      ) : (
+        <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+          {emptyState ?? "No results."}
+        </div>
+      )}
     </CardContent>
   )
 }

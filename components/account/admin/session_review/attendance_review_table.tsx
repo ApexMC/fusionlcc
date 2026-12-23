@@ -8,12 +8,11 @@ import { SmartSelect } from "@/components/ui/smart-select"
 import { Button } from "@/components/ui/button"
 import { useToast } from "@/components/ui/toast"
 import { updateClassSessionAttendanceBatch } from "@/app/actions/class-attendance"
-import type { ClassSessionAttendanceStatus, ClassSessionDisplayRecord, ClassSessionExpectedAthlete } from "@/lib/account/types"
+import type { ClassSessionDisplayRecord, ClassSessionExpectedAthlete } from "@/lib/account/types"
 import { CheckCheck, Save, UserPlus, X } from "lucide-react"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { attendanceLabels, normalizeAttendanceStatus } from "@/lib/account/attendance"
 import { formatSessionDate as formatDate } from "@/lib/account/session_presentation"
-import { type AttendanceDraft, attendanceOptions, formatDateTime, getSessionTime, getAttendanceVariant, getAttendanceKey, getInitialDraft } from "./helpers"
+import { AttendanceStatusPicker } from "./attendance_status_picker"
+import { type AttendanceDraft, formatDateTime, getSessionTime, getAttendanceKey, getInitialDraft } from "./helpers"
 import type { AttendanceWork, UpdateAttendanceWork } from "./attendance_work"
 
 function ReportedAbsenceBadge({ athlete }: { athlete: ClassSessionExpectedAthlete }) {
@@ -241,34 +240,39 @@ export function AttendanceReviewTable({
     }
   }
 
+  const hasUnmarked = attendanceSummary.reviewed < attendanceSummary.total
+  const locked = saving || Boolean(disabledReason)
+
   return (
-    <div className="rounded-lg border bg-background p-4">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h3 className="font-semibold">
-            {session.className} - {formatDate(session.sessionDate)}
-          </h3>
-          <p className="text-sm text-muted-foreground">
-            {getSessionTime(session)}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-          {dirty ? <Badge variant="warning">Not saved yet</Badge> : null}
-          <Badge variant="outline">
-            {attendanceSummary.reviewed} / {attendanceSummary.total} ready
+    <div className="rounded-lg border bg-background p-3 sm:p-4">
+      <h3 className="font-semibold">
+        {session.className} - {formatDate(session.sessionDate)}
+      </h3>
+      <p className="text-sm text-muted-foreground">
+        {getSessionTime(session)}
+      </p>
+      {disabledReason ? <p role="status" className="mt-3 text-sm text-muted-foreground">{disabledReason}</p> : null}
+      {/* Stays below the page menus, so Save is in reach from any athlete. */}
+      <div className="sticky top-(--account-sticky-top,5rem) z-10 -mx-3 mt-3 flex flex-wrap items-center justify-between gap-2 border-y bg-background px-3 py-2 sm:-mx-4 sm:px-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant={hasUnmarked ? "outline" : "success"}>
+            {attendanceSummary.reviewed} / {attendanceSummary.total} marked
           </Badge>
-          {dirty ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={saving}
-              onClick={onDiscard}
-            >
-              Discard changes
-            </Button>
-          ) : null}
-          {!disabledReason && attendanceSummary.reviewed < attendanceSummary.total ? (
+          {dirty ? <Badge variant="warning">Not saved yet</Badge> : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Keeps its place while hidden, so the first mark moves nothing. */}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className={dirty ? undefined : "invisible"}
+            disabled={saving}
+            onClick={onDiscard}
+          >
+            <span>Discard<span className="max-sm:sr-only"> changes</span></span>
+          </Button>
+          {!disabledReason && hasUnmarked ? (
             <Button
               type="button"
               size="sm"
@@ -277,23 +281,104 @@ export function AttendanceReviewTable({
               onClick={markRestPresent}
             >
               <CheckCheck />
-              {attendanceSummary.reviewed ? "Mark rest present" : "Mark all present"}
+              <span>
+                {attendanceSummary.reviewed ? "Mark rest" : "Mark all"}
+                <span className="max-sm:sr-only"> present</span>
+              </span>
             </Button>
           ) : null}
           <Button
             type="button"
             size="sm"
-            disabled={saving || Boolean(disabledReason) || !attendanceAthletes.length}
+            disabled={locked || !attendanceAthletes.length}
             onClick={saveSessionAttendance}
           >
             <Save />
-            {saving ? "Saving" : "Save Attendance"}
+            {saving ? "Saving" : <span>Save<span className="max-sm:sr-only"> Attendance</span></span>}
           </Button>
         </div>
       </div>
-      {disabledReason ? <p role="status" className="mt-3 text-sm text-muted-foreground">{disabledReason}</p> : null}
+      {attendanceAthletes.length ? (
+        <ul className="divide-y" aria-label="Athletes">
+          {attendanceAthletes.map((athlete) => {
+            const draft = getDraft(athlete)
+            const canRemoveMakeup =
+              athlete.isMakeup &&
+              selectedMakeupEnrollmentIds.includes(athlete.enrollmentId)
+
+            return (
+              <li
+                key={`${athlete.athleteId}-${athlete.enrollmentId}`}
+                className="grid items-center gap-x-4 gap-y-2 py-3 md:grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
+                    {athlete.athleteName}
+                    {athlete.isMakeup ? (
+                      <Badge variant="warning">Makeup</Badge>
+                    ) : null}
+                    <ReportedAbsenceBadge athlete={athlete} />
+                    {canRemoveMakeup ? (
+                      <Button
+                        type="button"
+                        size="icon-xs"
+                        variant="ghost"
+                        onClick={() => removeSelectedMakeupAthlete(athlete)}
+                        aria-label={`Remove ${athlete.athleteName}`}
+                      >
+                        <X />
+                      </Button>
+                    ) : null}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {[athlete.parentName, athlete.parentPhone]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {[
+                      athlete.enrollmentId
+                        ? `Enrollment #${athlete.enrollmentId}`
+                        : "Historical attendance",
+                      athlete.isMakeup ? athlete.scheduleLabel : null,
+                      draft.reviewedAt
+                        ? `Reviewed ${formatDateTime(draft.reviewedAt)}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+                <AttendanceStatusPicker
+                  athleteName={athlete.athleteName}
+                  value={draft.attendanceStatus}
+                  disabled={locked}
+                  onChange={(attendanceStatus) =>
+                    updateDraft(athlete, { attendanceStatus })
+                  }
+                />
+                <Input
+                  disabled={locked}
+                  aria-label={`Notes for ${athlete.athleteName}`}
+                  maxLength={program === "cheer" ? 2000 : undefined}
+                  value={draft.notes}
+                  onChange={(event) =>
+                    updateDraft(athlete, { notes: event.target.value })
+                  }
+                  placeholder="Optional note"
+                  className="md:col-span-2 lg:col-span-1"
+                />
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        <div className="mt-4 rounded-md border border-dashed p-5 text-center text-sm text-muted-foreground">
+          No approved or active enrollments are available for this session.
+        </div>
+      )}
       {availableMakeupAthletes.length ? (
-        <div className="mt-4 flex flex-col gap-2 rounded-md border border-dashed p-3 sm:flex-row sm:items-end">
+        <div className="mt-2 flex flex-col gap-2 rounded-md border border-dashed p-3 sm:flex-row sm:items-end">
           <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium text-muted-foreground">
             Makeup athlete
             <SmartSelect
@@ -315,6 +400,7 @@ export function AttendanceReviewTable({
           <Button
             type="button"
             size="sm"
+            className="h-10"
             disabled={!makeupEnrollmentId}
             onClick={addMakeupAthlete}
           >
@@ -323,240 +409,6 @@ export function AttendanceReviewTable({
           </Button>
         </div>
       ) : null}
-      <div className="mt-4 space-y-3 md:hidden">
-        {attendanceAthletes.length ? (
-          attendanceAthletes.map((athlete) => {
-            const draft = getDraft(athlete)
-            const canRemoveMakeup =
-              athlete.isMakeup &&
-              selectedMakeupEnrollmentIds.includes(athlete.enrollmentId)
-
-            return (
-              <div
-                key={`${athlete.athleteId}-${athlete.enrollmentId}`}
-                className="rounded-md border p-3"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2 font-medium">
-                      {athlete.athleteName}
-                      <ReportedAbsenceBadge athlete={athlete} />
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      {athlete.enrollmentId ? `Enrollment #${athlete.enrollmentId}` : "Historical attendance"}
-                    </div>
-                    {athlete.isMakeup ? (
-                      <div className="mt-1 flex flex-wrap items-center gap-2">
-                        <Badge variant="warning">Makeup</Badge>
-                        {athlete.scheduleLabel ? (
-                          <span className="text-xs text-muted-foreground">
-                            {athlete.scheduleLabel}
-                          </span>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
-                  <div className="flex flex-col items-end gap-2">
-                    {draft.attendanceStatus ? (
-                      <Badge
-                        variant={getAttendanceVariant(draft.attendanceStatus)}
-                      >
-                        {attendanceLabels[normalizeAttendanceStatus(draft.attendanceStatus) ?? "present"]}
-                      </Badge>
-                    ) : null}
-                    {canRemoveMakeup ? (
-                      <Button
-                        type="button"
-                        size="icon-xs"
-                        variant="ghost"
-                        onClick={() =>
-                          removeSelectedMakeupAthlete(athlete)
-                        }
-                        aria-label={`Remove ${athlete.athleteName}`}
-                      >
-                        <X />
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-                <div className="mt-3 text-sm">
-                  <div>{athlete.parentName}</div>
-                  {athlete.parentEmail ? (
-                    <div className="text-xs text-muted-foreground">
-                      {athlete.parentEmail}
-                    </div>
-                  ) : null}
-                  {athlete.parentPhone ? (
-                    <div className="text-xs text-muted-foreground">
-                      {athlete.parentPhone}
-                    </div>
-                  ) : null}
-                </div>
-                <div className="mt-3 grid gap-2">
-                  <SmartSelect
-                    disabled={saving || Boolean(disabledReason)}
-                    aria-label={`Attendance for ${athlete.athleteName}`}
-                    value={draft.attendanceStatus}
-                    onValueChange={(value) =>
-                      updateDraft(athlete, {
-                        attendanceStatus: value as ClassSessionAttendanceStatus,
-                      })
-                    }
-                    options={[
-                      { value: "", label: "Mark attendance" },
-                      ...attendanceOptions,
-                    ]}
-                    className="h-10 w-full rounded-lg border border-input bg-background px-2 text-base"
-                  />
-                  <Input
-                    disabled={saving || Boolean(disabledReason)}
-                    aria-label={`Notes for ${athlete.athleteName}`}
-                    maxLength={program === "cheer" ? 2000 : undefined}
-                    value={draft.notes}
-                    onChange={(event) =>
-                      updateDraft(athlete, {
-                        notes: event.target.value,
-                      })
-                    }
-                    placeholder="Optional note"
-                    className="h-10"
-                  />
-                  <div className="text-xs text-muted-foreground">
-                    Reviewed: {formatDateTime(draft.reviewedAt)}
-                  </div>
-                </div>
-              </div>
-            )
-          })
-        ) : (
-          <div className="rounded-md border border-dashed p-5 text-center text-sm text-muted-foreground">
-            No approved or active enrollments are available for this session.
-          </div>
-        )}
-      </div>
-      <div className="mt-4 hidden max-h-100 overflow-auto rounded-md border md:block">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Athlete</TableHead>
-              <TableHead>Parent</TableHead>
-              <TableHead>Attendance</TableHead>
-              <TableHead>Notes</TableHead>
-              <TableHead>Reviewed</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {attendanceAthletes.length ? (
-              attendanceAthletes.map((athlete) => {
-                const draft = getDraft(athlete)
-                const canRemoveMakeup =
-                  athlete.isMakeup &&
-                  selectedMakeupEnrollmentIds.includes(athlete.enrollmentId)
-
-                return (
-                  <TableRow
-                    key={`${athlete.athleteId}-${athlete.enrollmentId}`}
-                  >
-                    <TableCell className="font-medium">
-                      <div className="flex items-center gap-2">
-                        <span>{athlete.athleteName}</span>
-                        {athlete.isMakeup ? (
-                          <Badge variant="warning">Makeup</Badge>
-                        ) : null}
-                        <ReportedAbsenceBadge athlete={athlete} />
-                        {canRemoveMakeup ? (
-                          <Button
-                            type="button"
-                            size="icon-xs"
-                            variant="ghost"
-                            onClick={() =>
-                              removeSelectedMakeupAthlete(athlete)
-                            }
-                            aria-label={`Remove ${athlete.athleteName}`}
-                          >
-                            <X />
-                          </Button>
-                        ) : null}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        {athlete.enrollmentId ? `Enrollment #${athlete.enrollmentId}` : "Historical attendance"}
-                      </div>
-                      {athlete.isMakeup && athlete.scheduleLabel ? (
-                        <div className="text-xs text-muted-foreground">
-                          {athlete.scheduleLabel}
-                        </div>
-                      ) : null}
-                    </TableCell>
-                    <TableCell>
-                      <div>{athlete.parentName}</div>
-                      {athlete.parentPhone ? (
-                        <div className="text-xs text-muted-foreground">
-                          {athlete.parentPhone}
-                        </div>
-                      ) : null}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-col gap-2">
-                        <SmartSelect
-                          disabled={saving || Boolean(disabledReason)}
-                          aria-label={`Attendance for ${athlete.athleteName}`}
-                          value={draft.attendanceStatus}
-                          onValueChange={(value) =>
-                            updateDraft(athlete, {
-                              attendanceStatus:
-                                value as ClassSessionAttendanceStatus,
-                            })
-                          }
-                          options={[
-                            { value: "", label: "Mark attendance" },
-                            ...attendanceOptions,
-                          ]}
-                          className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
-                        />
-                        {draft.attendanceStatus ? (
-                          <Badge
-                            className="w-fit"
-                            variant={getAttendanceVariant(
-                              draft.attendanceStatus
-                            )}
-                          >
-                            {attendanceLabels[normalizeAttendanceStatus(draft.attendanceStatus) ?? "present"]}
-                          </Badge>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <Input
-                        disabled={saving || Boolean(disabledReason)}
-                        aria-label={`Notes for ${athlete.athleteName}`}
-                        maxLength={program === "cheer" ? 2000 : undefined}
-                        value={draft.notes}
-                        onChange={(event) =>
-                          updateDraft(athlete, {
-                            notes: event.target.value,
-                          })
-                        }
-                        placeholder="Optional note"
-                        className="min-w-48"
-                      />
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
-                      {formatDateTime(draft.reviewedAt)}
-                    </TableCell>
-                  </TableRow>
-                )
-              })
-            ) : (
-              <TableRow>
-                <TableCell colSpan={5} className="h-20 text-center">
-                  No approved or active enrollments are available for this
-                  session.
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
     </div>
   )
 }

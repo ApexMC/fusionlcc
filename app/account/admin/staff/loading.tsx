@@ -21,6 +21,7 @@ export default function StaffLoading() {
         <TableCardSkeleton
           title="Coach accounts"
           toolbar={false}
+          tableFrom="xl"
           rows={4}
           columns={["Name", "Email", "Phone", { label: "Status", shape: "badge" }, { align: "right", shape: "control" }]}
         />

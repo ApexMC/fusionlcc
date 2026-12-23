@@ -93,7 +93,7 @@ function EnrollmentChips({ enrollments }: { enrollments: CustomerEnrollment[] })
           <li
             key={enrollment.key}
             title={`${enrollment.athleteName} · ${enrollment.programName}: ${statusLabel}`}
-            className="inline-flex max-w-56 items-center gap-1.5 rounded-md border bg-background px-1.5 py-0.5 text-xs"
+            className="inline-flex max-w-72 items-center gap-1.5 rounded-md border bg-background px-1.5 py-0.5 text-xs"
           >
             <span
               aria-hidden="true"
@@ -102,7 +102,11 @@ function EnrollmentChips({ enrollments }: { enrollments: CustomerEnrollment[] })
             <span className="truncate">
               {enrollment.athleteName.split(" ")[0]} · {enrollment.programName}
             </span>
-            <span className="sr-only">: {statusLabel}</span>
+            {/* Color alone does not say what is owed; paid is the quiet default. */}
+            <span className={enrollment.paymentStatus === "paid" ? "sr-only" : "shrink-0 text-muted-foreground"}>
+              <span className="sr-only">: </span>
+              {statusLabel}
+            </span>
           </li>
         )
       })}
@@ -163,7 +167,7 @@ export const columns: ColumnDef<Parent>[] = [
     accessorKey: "email",
     header: "Email",
     cell: ({ row }) => row.original.email ? (
-      <a className="underline-offset-4 hover:underline" href={`mailto:${row.original.email}`}>
+      <a className="underline-offset-4 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" href={`mailto:${row.original.email}`}>
         {row.original.email}
       </a>
     ) : null,
@@ -172,7 +176,7 @@ export const columns: ColumnDef<Parent>[] = [
     accessorKey: "phone",
     header: "Phone",
     cell: ({ row }) => row.original.phone ? (
-      <a className="whitespace-nowrap underline-offset-4 hover:underline" href={`tel:${row.original.phone.replace(/[^\d+]/g, "")}`}>
+      <a className="whitespace-nowrap underline-offset-4 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" href={`tel:${row.original.phone.replace(/[^\d+]/g, "")}`}>
         {row.original.phone}
       </a>
     ) : null,

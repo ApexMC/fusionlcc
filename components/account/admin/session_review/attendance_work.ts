@@ -1,5 +1,6 @@
 import * as React from "react"
 
+import { useUnsavedChanges } from "@/components/account/unsaved_changes"
 import type { AttendanceDraft } from "./helpers"
 
 /** Attendance marks for one session that have not come back from the server. */
@@ -23,7 +24,7 @@ const emptyWork: AttendanceWork = {
 }
 
 /**
- * Holds marks above the individual review tables, so closing a session,
+ * Holds marks above the individual reviews, so closing a session,
  * opening another, or changing filters does not lose them.
  */
 export function useAttendanceWork() {
@@ -37,16 +38,8 @@ export function useAttendanceWork() {
       ),
     [workBySession]
   )
-  const hasUnsaved = unsavedSessionIds.length > 0
 
-  React.useEffect(() => {
-    if (!hasUnsaved) return
-
-    const warnBeforeLeaving = (event: BeforeUnloadEvent) => event.preventDefault()
-
-    window.addEventListener("beforeunload", warnBeforeLeaving)
-    return () => window.removeEventListener("beforeunload", warnBeforeLeaving)
-  }, [hasUnsaved])
+  useUnsavedChanges(unsavedSessionIds.length > 0)
 
   const discard = React.useCallback((sessionId: string) => {
     setWorkBySession((current) => {

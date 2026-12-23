@@ -50,10 +50,20 @@
   --font-heading: var(--font-sans);
 }
 
-/* Dropdowns match the 44px buttons and inputs on touch screens. */
+/* Dropdowns match the 44px buttons and inputs on touch screens. Safari on iPad
+   and iPhone ignores min-height here, so this has to set the height. */
 @media (pointer: coarse) {
   select:not([multiple], [aria-hidden="true"]) {
-    min-height: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
+/* Safari on iPad and iPhone (the only browsers with this property) adds padding
+   on top of the width of its own date and time fields, so they overlap whatever
+   is beside them. Without the built-in look they keep to their width. */
+@supports (-webkit-touch-callout: none) {
+  input:is([type="date"], [type="time"], [type="datetime-local"]) {
+    appearance: none;
   }
 }
 

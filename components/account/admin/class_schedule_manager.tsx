@@ -40,10 +40,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from "@/components/ui/hover-card"
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
 import { Input } from "@/components/ui/input"
 import { SmartSelect } from "@/components/ui/smart-select"
 import {
@@ -546,7 +546,7 @@ export function ClassScheduleManager({
           <Button
             type="button"
             size="sm"
-            className="md:hidden"
+            className="xl:hidden"
             disabled={!classes.length || !selectedSeason}
             onClick={() => setAddDialogOpen(true)}
           >
@@ -556,8 +556,8 @@ export function ClassScheduleManager({
         </div>
         {renderSeasonSelector()}
       </CardHeader>
-      <CardContent className="max-h-[min(42rem,55svh)] min-h-0 overflow-y-auto overscroll-contain pr-3 [scrollbar-gutter:stable]">
-        <div className="space-y-3 md:hidden">
+      <CardContent className="xl:max-h-[min(42rem,55svh)] xl:min-h-0 xl:overflow-y-auto xl:overscroll-contain xl:pr-3 xl:[scrollbar-gutter:stable]">
+        <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:hidden">
           {filteredSchedules.length ? (
             filteredSchedules.map((schedule) => {
               const draft =
@@ -784,7 +784,7 @@ export function ClassScheduleManager({
             </div>
           )}
         </div>
-        <div className="hidden rounded-md border md:block">
+        <div className="hidden rounded-md border xl:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -889,19 +889,19 @@ export function ClassScheduleManager({
                       />
                     </TableCell>
                     <TableCell className="text-center">
-                      <HoverCard>
-                        <HoverCardTrigger asChild>
+                      <Popover>
+                        <PopoverTrigger asChild>
                           <button
                             type="button"
-                            className="rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                            className="inline-flex cursor-pointer items-center justify-center rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:size-11"
                             aria-label={`${schedule.enrollmentCount} athletes enrolled in ${schedule.className}${schedule.capacity ? ` of ${schedule.capacity}` : ""}. View roster.`}
                           >
                             <Badge variant="outline">
                               {formatEnrolled(schedule)}
                             </Badge>
                           </button>
-                        </HoverCardTrigger>
-                        <HoverCardContent align="center">
+                        </PopoverTrigger>
+                        <PopoverContent align="center" className="max-h-(--radix-popover-content-available-height) w-64 overflow-y-auto">
                           <div className="text-sm font-medium">
                             Enrolled athletes:
                           </div>
@@ -920,8 +920,8 @@ export function ClassScheduleManager({
                               No athletes enrolled.
                             </p>
                           )}
-                        </HoverCardContent>
-                      </HoverCard>
+                        </PopoverContent>
+                      </Popover>
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">

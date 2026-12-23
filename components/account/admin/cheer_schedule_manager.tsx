@@ -253,7 +253,7 @@ export function CheerScheduleManager({
           <Button
             type="button"
             size="sm"
-            className="md:hidden"
+            className="xl:hidden"
             disabled={!teams.length}
             onClick={() => setAddDialogOpen(true)}
           >
@@ -262,8 +262,8 @@ export function CheerScheduleManager({
           </Button>
         </div>
       </CardHeader>
-      <CardContent className="max-h-[min(42rem,55svh)] min-h-0 overflow-y-auto overscroll-contain pr-3 [scrollbar-gutter:stable]">
-        <div className="space-y-3 md:hidden">
+      <CardContent className="xl:max-h-[min(42rem,55svh)] xl:min-h-0 xl:overflow-y-auto xl:overscroll-contain xl:pr-3 xl:[scrollbar-gutter:stable]">
+        <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:hidden">
           {schedules.map((schedule) => {
             const draft =
               drafts[schedule.scheduleId] ?? getDefaultDraft(schedule)
@@ -411,7 +411,7 @@ export function CheerScheduleManager({
             )
           })}
         </div>
-        <div className="hidden rounded-md border md:block">
+        <div className="hidden rounded-md border xl:block">
           <Table>
             <TableHeader>
               <TableRow>

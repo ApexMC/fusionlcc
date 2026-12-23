@@ -14,6 +14,7 @@ export default function BillingLoading() {
       <TableCardSkeleton
         title="Program Billing"
         action
+        tableFrom="xl"
         toolbar={false}
         columns={[
           "Class",
@@ -28,6 +29,7 @@ export default function BillingLoading() {
       <TableCardSkeleton
         title="Cheer Billing"
         action
+        tableFrom="xl"
         toolbar={false}
         rows={4}
         columns={[

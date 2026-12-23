@@ -2,21 +2,53 @@
 
 import { useMemo, useState, useTransition } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
-import { CalendarDays, Search } from "lucide-react"
+import { useRouter, useSearchParams } from "next/navigation"
+import { CalendarDays, CalendarPlus, CircleHelp, X } from "lucide-react"
 import { saveAttendanceSeason } from "@/app/actions/attendance"
-import { absenceLimits, attendanceLabels, categoryLabels, normalizeAttendanceStatus, selectAttendanceSeason, standingLabels, summarizeAthleteAttendance, type AbsenceTotals, type AthleteAttendanceData, type AthleteAttendanceSummary, type AttendanceSeason, type AttendanceStanding } from "@/lib/account/attendance"
+import { absenceLimits, attendanceLabels, categoryLabels, normalizeAttendanceStatus, selectAttendanceSeason, summarizeAthleteAttendance, type AbsenceTotals, type AthleteAttendanceData, type AthleteAttendanceSummary, type AttendanceSeason } from "@/lib/account/attendance"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { SmartSelect } from "@/components/ui/smart-select"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
-import { DashboardStatGrid } from "@/components/account/dashboard_navigation"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { AccountSectionHeader } from "@/components/account/dashboard_navigation"
+import { adminDashboardRoutes } from "@/components/account/dashboard_routes"
+import { AthleteAttendanceTable, AttendanceStandingBadge } from "@/components/account/admin/athlete_attendance_table"
+import { formatSessionDate } from "@/lib/account/session_presentation"
 import { organizationTimeZone } from "@/lib/date_keys"
+import { matchesSearchQuery } from "@/lib/search-text"
+import { cn } from "@/lib/utils"
 
-function AttendanceStandingBadge({ standing }: { standing: AttendanceStanding }) {
-  return <Badge variant={standing === "over-limit" ? "destructive" : standing === "at-limit" || standing === "approaching" ? "warning" : standing === "within" ? "success" : "outline"}>{standingLabels[standing]}</Badge>
+const pageSize = 25
+
+const standingFilters = [
+  { value: "over-limit", label: "Over limit", dotClassName: "bg-destructive" },
+  { value: "at-limit", label: "At limit", dotClassName: "bg-amber-500" },
+  { value: "approaching", label: "Approaching limit", dotClassName: "bg-amber-500" },
+  { value: "incomplete", label: "Missing marks", dotClassName: "bg-muted-foreground" },
+] as const
+type StandingFilter = "all" | (typeof standingFilters)[number]["value"]
+
+function parseStandingFilter(value: string | null): StandingFilter {
+  return standingFilters.find((filter) => filter.value === value)?.value ?? "all"
+}
+
+function matchesStanding(athlete: AthleteAttendanceSummary, filter: StandingFilter) {
+  if (filter === "all") return true
+  return filter === "incomplete" ? athlete.incomplete > 0 : athlete.standing === filter
+}
+
+/** Keeps the view in the address bar, so Back and shared links restore it. */
+function updateUrl(values: Partial<Record<"q" | "team" | "filter" | "season" | "athlete", string | null>>) {
+  const params = new URLSearchParams(window.location.search)
+  for (const [key, value] of Object.entries(values)) {
+    if (value && value !== "all") params.set(key, value)
+    else params.delete(key)
+  }
+  const query = params.toString()
+  window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`)
 }
 
 function SeasonEditor({ season, ready, onSaved }: { season?: AttendanceSeason; ready: boolean; onSaved: (id: string) => void }) {
@@ -28,7 +60,7 @@ function SeasonEditor({ season, ready, onSaved }: { season?: AttendanceSeason; r
   const [error, setError] = useState("")
   const [saving, startTransition] = useTransition()
   return <Dialog open={open} onOpenChange={(value) => { if (!saving) { setOpen(value); setError("") } }}>
-    <DialogTrigger asChild><Button variant="outline" disabled={!ready}><CalendarDays />{season ? "Edit season" : "Add season"}</Button></DialogTrigger>
+    <DialogTrigger asChild><Button variant="outline" disabled={!ready}>{season ? <CalendarDays /> : <CalendarPlus />}{season ? "Edit season" : "Add season"}</Button></DialogTrigger>
     <DialogContent><DialogHeader><DialogTitle>{season ? "Edit attendance season" : "Add attendance season"}</DialogTitle><DialogDescription>Absence allowances apply within these dates. Changing dates recalculates totals from saved attendance. Seasons cannot overlap.</DialogDescription></DialogHeader>
       <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); startTransition(async () => {
         try {
@@ -59,14 +91,19 @@ function Totals({ totals, applies, category }: { totals: AbsenceTotals; applies:
   </div>
 }
 
+function AttendancePolicy() {
+  return <p className="text-xs leading-5 text-muted-foreground">Cheer and gymnastics have separate allowances of {absenceLimits.excused} excused and {absenceLimits.unexcused} unexcused absences. Recreational athletes are tracked without these limits. Missing marks, canceled sessions and optional makeup sessions do not consume allowances. A makeup does not erase a saved absence.</p>
+}
+
 function AthleteDetails({ athlete, data, season }: { athlete: AthleteAttendanceSummary; data: AthleteAttendanceData; season: AttendanceSeason }) {
-  const hasCheer = data.cheerMemberships.some((membership) => membership.athleteId === athlete.id)
+  // The policy covers exactly the season's cheer athletes.
+  const hasCheer = athlete.policyApplies
   return <>
-    <DialogHeader><DialogTitle>{athlete.name}</DialogTitle><DialogDescription>{season.name} · {season.startsOn} to {season.endsOn}</DialogDescription></DialogHeader>
+    <DialogHeader><DialogTitle>{athlete.name}</DialogTitle><DialogDescription>{season.name} · {formatSessionDate(season.startsOn)} to {formatSessionDate(season.endsOn)}</DialogDescription></DialogHeader>
     <div className="flex flex-wrap gap-3 text-sm"><span>{athlete.parentName}</span>{athlete.parentEmail ? <a className="underline" href={`mailto:${athlete.parentEmail}`}>{athlete.parentEmail}</a> : null}{athlete.parentPhone ? <a className="underline" href={`tel:${athlete.parentPhone}`}>{athlete.parentPhone}</a> : null}</div>
     <div className={`grid gap-3${hasCheer ? " sm:grid-cols-2" : ""}`}>{hasCheer ? <Totals category="Cheer practices" totals={athlete.totals.cheer} applies={athlete.policyApplies} /> : null}<Totals category="Gymnastics / tumbling" totals={athlete.totals.gymnastics} applies={athlete.policyApplies} /></div>
     {athlete.history.some((event) => event.category === "other") ? <Totals category="Other classes · tracking only" totals={athlete.totals.other} applies={false} /> : null}
-    <p className="text-xs leading-5 text-muted-foreground">Cheer and gymnastics have separate allowances of 4 excused and 2 unexcused absences. Recreational athletes are tracked without these limits. Missing marks, canceled sessions and optional makeup sessions do not consume allowances. A makeup does not erase a saved absence.</p>
+    <AttendancePolicy />
     <h3 className="font-semibold">Attendance history</h3>
     {athlete.history.length ? <div className="space-y-3">{athlete.history.map((event) => {
       const status = normalizeAttendanceStatus(event.status)
@@ -80,96 +117,167 @@ function AthleteDetails({ athlete, data, season }: { athlete: AthleteAttendanceS
   </>
 }
 
-function AttendanceCounts({ label, programs, totals }: { label: string; programs: string[]; totals: Pick<AbsenceTotals, "present" | "excused" | "unexcused" | "late"> }) {
-  return <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_20rem] sm:items-center sm:gap-4 lg:grid-cols-1 lg:grid-rows-[1fr_auto] lg:gap-2">
-    <div className="min-w-0">
-      <p className="text-sm font-medium">{label}</p>
-      {programs.length ? <p className="break-words text-xs text-muted-foreground">{programs.join(", ")}</p> : null}
-      {totals.late ? <p className="text-xs text-muted-foreground">{totals.late} late</p> : null}
+function StandingFilterChips({ athletes, active, onSelect }: { athletes: AthleteAttendanceSummary[]; active: StandingFilter; onSelect: (filter: StandingFilter) => void }) {
+  return (
+    <div role="group" aria-label="Filter by attendance standing" className="flex flex-wrap gap-2">
+      {[{ value: "all", label: "All", dotClassName: null } as const, ...standingFilters].map(({ value, label, dotClassName }) => {
+        const count = athletes.filter((athlete) => matchesStanding(athlete, value)).length
+
+        return (
+          <Button
+            key={value}
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-pressed={active === value}
+            className={cn(active === value && "border-primary bg-muted dark:border-primary dark:bg-muted")}
+            onClick={() => onSelect(active === value ? "all" : value)}
+          >
+            {dotClassName ? <span aria-hidden="true" className={cn("size-2 rounded-full", count ? dotClassName : "bg-border")} /> : null}
+            {label}
+            <span className="font-normal text-muted-foreground tabular-nums">{count}</span>
+          </Button>
+        )
+      })}
     </div>
-    <div className="grid grid-cols-3 gap-2" aria-label={`${label} season attendance`}>
-      <Badge variant="success" className="flex-col justify-between gap-0.5 rounded-md px-1.5 py-1.5 text-[11px] sm:flex-row sm:gap-1 sm:px-2.5 sm:text-xs lg:flex-col xl:flex-row"><span>Present</span><strong className="text-sm tabular-nums">{totals.present}</strong></Badge>
-      <Badge variant="warning" className="flex-col justify-between gap-0.5 rounded-md px-1.5 py-1.5 text-[11px] sm:flex-row sm:gap-1 sm:px-2.5 sm:text-xs lg:flex-col xl:flex-row"><span>Excused</span><strong className="text-sm tabular-nums">{totals.excused}</strong></Badge>
-      <Badge variant="destructive" className="flex-col justify-between gap-0.5 rounded-md px-1.5 py-1.5 text-[11px] sm:flex-row sm:gap-1 sm:px-2.5 sm:text-xs lg:flex-col xl:flex-row"><span>Unexcused</span><strong className="text-sm tabular-nums">{totals.unexcused}</strong></Badge>
-    </div>
-  </div>
+  )
 }
 
-function AthleteSeasonCounts({ athlete, cheerMemberships }: { athlete: AthleteAttendanceSummary; cheerMemberships: AthleteAttendanceData["cheerMemberships"] }) {
-  const hasCheer = cheerMemberships.length > 0
-  const cheerPrograms = [...new Set(cheerMemberships.map((membership) => membership.programName))]
-  const classPrograms = [...new Set(athlete.history.filter((event) => event.category !== "cheer").map((event) => event.programName))]
-  const { gymnastics, other } = athlete.totals
-  const classTotals = {
-    present: gymnastics.present + other.present,
-    excused: gymnastics.excused + other.excused,
-    unexcused: gymnastics.unexcused + other.unexcused,
-    late: gymnastics.late + other.late,
+export function AthleteAttendance({ data }: { data: AthleteAttendanceData }) {
+  // Read once: after this, the controls own the view and write it back to the URL.
+  const params = useSearchParams()
+  const [linkedAthleteId] = useState(() => params.get("athlete"))
+  const [seasonId, setSeasonId] = useState(() => params.get("season") ?? "")
+  const [search, setSearch] = useState(() => params.get("q") ?? "")
+  const [programKey, setProgramKey] = useState(() => params.get("team") ?? "all")
+  const [standing, setStanding] = useState(() => parseStandingFilter(params.get("filter")))
+  const [page, setPage] = useState<number | null>(null)
+  const [expandedId, setExpandedId] = useState(linkedAthleteId)
+  const [historyId, setHistoryId] = useState(linkedAthleteId)
+
+  const season = data.seasons.find((season) => season.id === seasonId) ?? selectAttendanceSeason(data.seasons, data.today)
+  const summaries = useMemo(() => season ? summarizeAthleteAttendance(data, season) : [], [data, season])
+  const programOptions = useMemo(() => {
+    const programs = new Map(summaries.flatMap((athlete) => athlete.programs.map((program) => [program.key, program] as const)))
+    return [...programs.values()]
+      .map((program) => ({ value: program.key, label: `${categoryLabels[program.category]} · ${program.name}` }))
+      .sort((a, b) => a.label.localeCompare(b.label))
+  }, [summaries])
+  // A team from another season, or an old link, would otherwise hide everyone.
+  const program = programOptions.some((option) => option.value === programKey) ? programKey : "all"
+  const matching = summaries.filter((athlete) =>
+    matchesSearchQuery([athlete.name, athlete.parentName, athlete.parentEmail, ...athlete.programs.map((program) => program.name)].filter(Boolean).join(" "), search)
+      && (program === "all" || athlete.programs.some(({ key }) => key === program)))
+  const filtered = matching.filter((athlete) => matchesStanding(athlete, standing))
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
+  // Until someone pages or filters, show the page holding a linked athlete.
+  const linkedPage = Math.max(0, Math.floor(filtered.findIndex((athlete) => athlete.id === linkedAthleteId) / pageSize))
+  const currentPage = Math.min(page ?? linkedPage, pageCount - 1)
+  const visible = filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize)
+  const historyAthlete = summaries.find((athlete) => athlete.id === historyId)
+  const isFiltered = Boolean(search.trim()) || program !== "all" || standing !== "all"
+
+  function selectSeason(id: string) {
+    setSeasonId(id)
+    setPage(0)
+    updateUrl({ season: id })
   }
 
-  return <div className="grid gap-3 lg:grid-cols-2 lg:gap-6">
-    {hasCheer ? <AttendanceCounts label="Cheer" programs={cheerPrograms} totals={athlete.totals.cheer} /> : null}
-    {classPrograms.length ? <AttendanceCounts label="Classes" programs={classPrograms} totals={classTotals} /> : null}
-    {!hasCheer && !classPrograms.length ? <p className="text-sm text-muted-foreground">No past sessions this season.</p> : null}
-  </div>
-}
+  function selectStanding(filter: StandingFilter) {
+    setStanding(filter)
+    setPage(0)
+    updateUrl({ filter })
+  }
 
-export function AthleteAttendance({ data, initialAthleteId, initialFilter = "all", initialSeasonId }: { data: AthleteAttendanceData; initialAthleteId?: string; initialFilter?: string; initialSeasonId?: string }) {
-  const [seasonId, setSeasonId] = useState(initialSeasonId ?? selectAttendanceSeason(data.seasons, data.today)?.id ?? "")
-  const season = data.seasons.find((season) => season.id === seasonId) ?? selectAttendanceSeason(data.seasons, data.today)
-  const [search, setSearch] = useState(initialAthleteId ? data.athletes.find((athlete) => athlete.id === initialAthleteId)?.name ?? "" : "")
-  const [standing, setStanding] = useState(initialFilter)
-  const [program, setProgram] = useState("all")
-  const [page, setPage] = useState(0)
-  const [selectedId, setSelectedId] = useState<string | null>(initialAthleteId ?? null)
-  const summaries = useMemo(() => season ? summarizeAthleteAttendance(data, season) : [], [data, season])
-  const selected = summaries.find((athlete) => athlete.id === selectedId)
-  const attention = summaries.filter((athlete) => ["approaching", "at-limit", "over-limit"].includes(athlete.standing))
-  const filtered = summaries.filter((athlete) => {
-    const query = search.trim().toLowerCase()
-    return (!query || [athlete.name, athlete.parentName, athlete.parentEmail, ...athlete.programs].some((value) => value?.toLowerCase().includes(query)))
-      && (program === "all" || athlete.programKeys.includes(program))
-      && (standing === "all" || (standing === "attention" ? attention.includes(athlete) : standing === "incomplete" ? athlete.incomplete > 0 : athlete.standing === standing))
-  })
-  const programOptions = [...new Map(summaries.flatMap((athlete) => athlete.history.map((event) => [`${event.category}:${event.programId}`, `${categoryLabels[event.category]} · ${event.programName}`] as const))).entries()].sort((a, b) => a[1].localeCompare(b[1]))
-  const pageCount = Math.max(1, Math.ceil(filtered.length / 25))
-  const currentPage = Math.min(page, pageCount - 1)
-  const visible = filtered.slice(currentPage * 25, (currentPage + 1) * 25)
+  function showHistory(athleteId: string | null) {
+    setHistoryId(athleteId)
+    updateUrl({ athlete: athleteId })
+  }
+
+  function clearFilters() {
+    setSearch("")
+    setProgramKey("all")
+    setStanding("all")
+    setPage(0)
+    updateUrl({ q: null, team: null, filter: null })
+  }
+
+  const route = adminDashboardRoutes.athletes
+
   return <>
+    <AccountSectionHeader
+      title={route.title}
+      description={route.description}
+      icon={route.icon}
+      backLabel="Dashboard"
+      actions={<div className="flex gap-2">
+        {season ? <SeasonEditor key={season.id} season={season} ready={data.seasonsReady} onSaved={selectSeason} /> : null}
+        <SeasonEditor ready={data.seasonsReady} onSaved={selectSeason} />
+      </div>}
+    />
     {data.notices.map((notice) => <p role="alert" key={notice} className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">{notice}</p>)}
-    <div className="flex flex-wrap items-end justify-between gap-3">
-      <label className="flex min-w-60 flex-col gap-1 text-sm font-medium">Attendance season<SmartSelect className="h-10 rounded-md border bg-background px-3" value={season?.id ?? ""} onValueChange={(id) => { setSeasonId(id); setPage(0) }} options={data.seasons.length ? data.seasons.map((season) => ({ value: season.id, label: season.name })) : [{ value: "", label: "No seasons configured" }]} /></label>
-      <div className="flex gap-2">{season ? <SeasonEditor key={season.id} season={season} ready={data.seasonsReady} onSaved={setSeasonId} /> : null}<SeasonEditor ready={data.seasonsReady} onSaved={setSeasonId} /></div>
-    </div>
-    {!season ? <Card><CardContent className="py-8"><h2 className="text-lg font-semibold">Set up an attendance season</h2><p className="mt-2 text-sm text-muted-foreground">Add the season’s start and end dates to calculate each athlete’s allowance. Existing attendance will be included automatically.</p></CardContent></Card> : <>
-      <p className="text-sm text-muted-foreground">{season.startsOn} to {season.endsOn} · Separate limits for cheer and required gymnastics: 4 excused and 2 unexcused. Counts include sessions through {data.today}.</p>
-      <DashboardStatGrid stats={[
-        { label: "Athletes", value: String(summaries.length), detail: `${summaries.filter((athlete) => athlete.policyApplies).length} cheer athletes subject to limits` },
-        { label: "Approaching limit", value: String(summaries.filter((athlete) => athlete.standing === "approaching").length), detail: "3 excused or 1 unexcused", tone: "warning" },
-        { label: "At / over limit", value: String(summaries.filter((athlete) => ["at-limit", "over-limit"].includes(athlete.standing)).length), detail: "Review attendance history", tone: attention.length ? "danger" : "default" },
-        { label: "Missing attendance", value: String(summaries.reduce((sum, athlete) => sum + athlete.incomplete, 0)), detail: "Unmarked athlete sessions; excluded from absences" },
-      ]} />
-      <Card><CardContent className="space-y-5 pt-6">
-        <div className="grid gap-4 md:grid-cols-3">
-          <label className="space-y-1 text-sm font-medium">Search athletes / parents<div className="relative"><Search className="absolute left-3 top-3 size-4 text-muted-foreground" /><Input className="pl-9" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0) }} placeholder="Name, parent, or program" /></div></label>
-          <label className="flex flex-col gap-1 text-sm font-medium">Team / class<SmartSelect className="h-10 rounded-md border bg-background px-3" value={program} onValueChange={(value) => { setProgram(value); setPage(0) }} options={[{ value: "all", label: "All teams and classes" }, ...programOptions.map(([value, label]) => ({ value, label }))]} /></label>
-          <label className="flex flex-col gap-1 text-sm font-medium">Attendance standing<SmartSelect className="h-10 rounded-md border bg-background px-3" value={standing} onValueChange={(value) => { setStanding(value); setPage(0) }} options={[{ value: "all", label: "All athletes" }, { value: "attention", label: "Approaching, at or over limits" }, ...Object.entries(standingLabels).map(([value, label]) => ({ value, label })), { value: "incomplete", label: "Missing attendance" }]} /></label>
-        </div>
-        <div className="flex items-center justify-between gap-3 text-sm"><p>{filtered.length} athletes · Priority order</p><Button variant="ghost" onClick={() => { setSearch(""); setProgram("all"); setStanding("all"); setPage(0) }}>Reset filters</Button></div>
-        <ul className="space-y-3" aria-label="Season attendance by athlete">
-          {visible.map((athlete) => <li key={athlete.id} className="grid gap-4 rounded-lg border p-4 lg:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)] lg:gap-6">
-            <div className="min-w-0">
-              <Button variant="link" className="h-auto max-w-full whitespace-normal break-words p-0 text-left text-base font-semibold" onClick={() => setSelectedId(athlete.id)} aria-label={`View attendance history for ${athlete.name}`}>{athlete.name}</Button>
-              <p className="mt-1 break-words text-xs text-muted-foreground">{athlete.parentName}</p>
-              <div className="mt-2 flex flex-wrap gap-2"><AttendanceStandingBadge standing={athlete.standing} />{athlete.incomplete ? <Badge variant="warning">{athlete.incomplete} missing {athlete.incomplete === 1 ? "mark" : "marks"}</Badge> : null}</div>
+    {!season ? <Card><CardContent className="py-8"><h2 className="text-lg font-semibold">Set up an attendance season</h2><p className="mt-2 text-sm text-muted-foreground">Add the season’s start and end dates to calculate each athlete’s allowance. Existing attendance will be included automatically.</p></CardContent></Card> : (
+      <Card>
+        <CardContent className="space-y-4">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <Input
+              type="search"
+              aria-label="Search athletes"
+              placeholder="Athlete, parent, or program"
+              className="sm:w-64"
+              value={search}
+              onChange={(event) => { setSearch(event.target.value); setPage(0); updateUrl({ q: event.target.value.trim() }) }}
+            />
+            <SmartSelect
+              aria-label="Team or class"
+              className="h-8 w-full rounded-lg border border-input bg-background px-2 text-sm sm:w-64"
+              value={program}
+              onValueChange={(value) => { setProgramKey(value); setPage(0); updateUrl({ team: value }) }}
+              options={[{ value: "all", label: "All teams and classes" }, ...programOptions]}
+              searchPlaceholder="Search teams and classes..."
+              emptyMessage="No team or class found."
+            />
+            <SmartSelect
+              aria-label="Attendance season"
+              className="h-8 w-full rounded-lg border border-input bg-background px-2 text-sm sm:w-52"
+              value={season.id}
+              onValueChange={selectSeason}
+              options={data.seasons.map((season) => ({ value: season.id, label: season.name }))}
+            />
+            <Popover>
+              <PopoverTrigger asChild><Button type="button" variant="ghost" size="sm" className="self-start sm:self-auto"><CircleHelp />How limits work</Button></PopoverTrigger>
+              <PopoverContent align="start" className="w-80 space-y-2">
+                <p className="text-sm font-medium">{season.name}</p>
+                <p className="text-xs leading-5 text-muted-foreground">{formatSessionDate(season.startsOn)} to {formatSessionDate(season.endsOn)}. Counts include sessions through {formatSessionDate(data.today)}.</p>
+                <AttendancePolicy />
+              </PopoverContent>
+            </Popover>
+          </div>
+          <StandingFilterChips athletes={matching} active={standing} onSelect={selectStanding} />
+          <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+            <p aria-live="polite" className="tabular-nums">{filtered.length.toLocaleString()} of {summaries.length.toLocaleString()} athletes, most urgent first</p>
+            {isFiltered ? <Button type="button" variant="ghost" size="sm" onClick={clearFilters}><X />Clear filters</Button> : null}
+          </div>
+          {visible.length ? (
+            <AthleteAttendanceTable
+              athletes={visible}
+              expandedId={expandedId}
+              onToggle={(athleteId) => setExpandedId((current) => current === athleteId ? null : athleteId)}
+              onViewHistory={showHistory}
+            />
+          ) : <p className="py-8 text-center text-sm text-muted-foreground">{summaries.length ? "No athletes match these filters." : "No athletes yet."}</p>}
+          {pageCount > 1 ? (
+            <div className="flex items-center justify-between">
+              <p className="text-xs text-muted-foreground tabular-nums">Page {currentPage + 1} of {pageCount}</p>
+              <div className="flex gap-2">
+                <Button type="button" variant="outline" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous</Button>
+                <Button type="button" variant="outline" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>Next</Button>
+              </div>
             </div>
-            <AthleteSeasonCounts athlete={athlete} cheerMemberships={data.cheerMemberships.filter((membership) => membership.athleteId === athlete.id)} />
-          </li>)}
-        </ul>
-        {!filtered.length ? <p className="py-8 text-center text-sm text-muted-foreground">No athletes match these filters.</p> : null}
-        <div className="flex items-center justify-between"><p className="text-xs text-muted-foreground">Page {currentPage + 1} of {pageCount}</p><div className="flex gap-2"><Button variant="outline" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous</Button><Button variant="outline" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>Next</Button></div></div>
-      </CardContent></Card>
-    </>}
-    <Dialog open={Boolean(selected && season)} onOpenChange={(open) => { if (!open) setSelectedId(null) }}><DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-3xl">{selected && season ? <AthleteDetails athlete={selected} data={data} season={season} /> : null}</DialogContent></Dialog>
+          ) : null}
+        </CardContent>
+      </Card>
+    )}
+    <Dialog open={Boolean(historyAthlete && season)} onOpenChange={(open) => { if (!open) showHistory(null) }}><DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-3xl">{historyAthlete && season ? <AthleteDetails athlete={historyAthlete} data={data} season={season} /> : null}</DialogContent></Dialog>
   </>
 }

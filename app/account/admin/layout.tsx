@@ -11,7 +11,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   if (!session?.isAdmin && !session?.isOwner) return children
 
   return (
-    <div>
+    // The navbar and this menu both stay on screen, so anything else that
+    // sticks to the top has to start below them.
+    <div className="[--account-sticky-top:8rem]">
       <AdminMenu />
       {children}
     </div>

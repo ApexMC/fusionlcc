@@ -10,6 +10,7 @@ export default function SchedulesLoading() {
       <TableCardSkeleton
         title="Class Schedule"
         action
+        tableFrom="xl"
         filters={2}
         columns={[
           "Class",
@@ -25,6 +26,7 @@ export default function SchedulesLoading() {
       <TableCardSkeleton
         title="Cheer Schedule"
         action
+        tableFrom="xl"
         toolbar={false}
         rows={4}
         columns={["Team", "Day", "Start", "End", { label: "Status", shape: "badge" }, { align: "right", shape: "control" }]}

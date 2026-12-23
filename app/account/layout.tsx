@@ -1,6 +1,7 @@
 // app/dashboard/layout.tsx
 
 import type { Metadata } from "next";
+import { UnsavedChangesProvider } from "@/components/account/unsaved_changes";
 import { SITE_NAME } from "@/lib/site";
 import { redirectToLogin } from "@/lib/login-redirect";
 import createClient from "@/lib/supabase/server";
@@ -35,5 +36,5 @@ export default async function AccountLayout({
   }
 */}
 
-  return <>{children}</>;
+  return <UnsavedChangesProvider>{children}</UnsavedChangesProvider>;
 }

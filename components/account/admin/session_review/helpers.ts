@@ -264,22 +264,6 @@ export function groupSessionsByWeek(sessions: ClassSessionDisplayRecord[]) {
   )
 }
 
-export function getAttendanceVariant(status: string | null) {
-  if (status === "present") {
-    return "success" as const
-  }
-
-  if (status === "late" || status === "excused") {
-    return "warning" as const
-  }
-
-  if (status === "absent") {
-    return "destructive" as const
-  }
-
-  return "outline" as const
-}
-
 export function matchesSearch(session: ClassSessionDisplayRecord, query: string) {
   const normalizedQuery = query.trim().toLowerCase()
 

@@ -34,6 +34,7 @@ import {
 import { useToast } from "@/components/ui/toast"
 import { formatPhoneNumber } from "@/functions/shared_functions"
 import type { CoachAccount } from "@/lib/account/staff"
+import { cn } from "@/lib/utils"
 
 type PendingAction = { userId: string; kind: "archive" | "restore" | "resend" }
 
@@ -146,6 +147,67 @@ export function StaffManager({ accounts }: { accounts: CoachAccount[] }) {
   const isPending = (account: CoachAccount, kind: PendingAction["kind"]) =>
     pending?.userId === account.userId && pending.kind === kind
 
+  function renderActions(account: CoachAccount, className?: string) {
+    return (
+      <div className={cn("flex flex-wrap gap-2", className)}>
+        {!account.archived && account.invitePending && account.email ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!account.canDelete || Boolean(pending)}
+            onClick={() => runAccountAction(account, "resend")}
+          >
+            <MailPlus />
+            {isPending(account, "resend") ? "Sending…" : "Resend invite"}
+          </Button>
+        ) : null}
+        {account.archived ? (
+          <>
+            {account.email ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!account.canDelete || Boolean(pending)}
+                onClick={() => runAccountAction(account, "restore")}
+              >
+                <ArchiveRestore />
+                {isPending(account, "restore") ? "Restoring…" : "Restore"}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={!account.canDelete || isDeleting}
+              aria-label={`Delete ${account.name}'s account`}
+              onClick={() => {
+                setDeleteError(null)
+                setAccountToDelete(account)
+              }}
+            >
+              <Trash2 />
+              Delete
+            </Button>
+          </>
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!account.canDelete || Boolean(pending)}
+            title={!account.canDelete ? "Owner/admin accounts and your own account cannot be archived here." : undefined}
+            onClick={() => runAccountAction(account, "archive")}
+          >
+            <Archive />
+            {isPending(account, "archive") ? "Archiving…" : "Archive"}
+          </Button>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
       <Card className="bg-white dark:bg-black">
@@ -232,6 +294,32 @@ export function StaffManager({ accounts }: { accounts: CoachAccount[] }) {
         </CardHeader>
         <CardContent>
           {visibleAccounts.length ? (
+            <>
+            <ul className="divide-y rounded-md border xl:hidden" aria-label="Coach accounts">
+              {visibleAccounts.map((account) => (
+                <li
+                  key={account.userId}
+                  className={cn(
+                    "flex flex-wrap items-center justify-between gap-x-4 gap-y-2 p-3",
+                    account.archived && "text-muted-foreground"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 font-medium">
+                      {account.name}
+                      <StatusBadge account={account} />
+                    </div>
+                    <p className="text-sm break-words text-muted-foreground">
+                      {[account.email, account.phone ? formatPhoneNumber(account.phone) : null]
+                        .filter(Boolean)
+                        .join(" · ") || "No contact details"}
+                    </p>
+                  </div>
+                  {renderActions(account)}
+                </li>
+              ))}
+            </ul>
+            <div className="hidden xl:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -250,67 +338,14 @@ export function StaffManager({ accounts }: { accounts: CoachAccount[] }) {
                     <TableCell>{account.phone ? formatPhoneNumber(account.phone) : "—"}</TableCell>
                     <TableCell><StatusBadge account={account} /></TableCell>
                     <TableCell>
-                      <div className="flex justify-end gap-2">
-                        {!account.archived && account.invitePending && account.email ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={!account.canDelete || Boolean(pending)}
-                            onClick={() => runAccountAction(account, "resend")}
-                          >
-                            <MailPlus />
-                            {isPending(account, "resend") ? "Sending…" : "Resend invite"}
-                          </Button>
-                        ) : null}
-                        {account.archived ? (
-                          <>
-                            {account.email ? (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={!account.canDelete || Boolean(pending)}
-                                onClick={() => runAccountAction(account, "restore")}
-                              >
-                                <ArchiveRestore />
-                                {isPending(account, "restore") ? "Restoring…" : "Restore"}
-                              </Button>
-                            ) : null}
-                            <Button
-                              type="button"
-                              variant="destructive"
-                              size="sm"
-                              disabled={!account.canDelete || isDeleting}
-                              aria-label={`Delete ${account.name}'s account`}
-                              onClick={() => {
-                                setDeleteError(null)
-                                setAccountToDelete(account)
-                              }}
-                            >
-                              <Trash2 />
-                              Delete
-                            </Button>
-                          </>
-                        ) : (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={!account.canDelete || Boolean(pending)}
-                            title={!account.canDelete ? "Owner/admin accounts and your own account cannot be archived here." : undefined}
-                            onClick={() => runAccountAction(account, "archive")}
-                          >
-                            <Archive />
-                            {isPending(account, "archive") ? "Archiving…" : "Archive"}
-                          </Button>
-                        )}
-                      </div>
+                      {renderActions(account, "justify-end")}
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
+            </div>
+            </>
           ) : (
             <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
               {accounts.length ? "Every coach account is archived." : "No coach accounts yet. Invite a coach to get started."}

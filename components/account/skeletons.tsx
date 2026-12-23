@@ -117,7 +117,7 @@ export function TableSkeletonRows({
   ))
 }
 
-/** One card in the stacked phone layout the account tables switch to. */
+/** One card in the layout the account tables switch to on narrow screens. */
 export function MobileRowSkeleton({ className }: { className?: string }) {
   return (
     <div className={cn("rounded-lg border p-3", className)}>
@@ -136,7 +136,7 @@ export function MobileRowSkeleton({ className }: { className?: string }) {
 
 export function MobileRowsSkeleton({ rows = 3 }: { rows?: number }) {
   return (
-    <div className="space-y-3">
+    <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
       {Array.from({ length: rows }, (_, index) => (
         <MobileRowSkeleton key={index} />
       ))}
@@ -144,29 +144,46 @@ export function MobileRowsSkeleton({ rows = 3 }: { rows?: number }) {
   )
 }
 
+/** The width where a table replaces its cards. Match the real table. */
+type TableFrom = "md" | "lg" | "xl"
+
+const cardsUntilClassName: Record<TableFrom, string> = {
+  md: "md:hidden",
+  lg: "lg:hidden",
+  xl: "xl:hidden",
+}
+
+const tableFromClassName: Record<TableFrom, string> = {
+  md: "md:block",
+  lg: "lg:block",
+  xl: "xl:block",
+}
+
 /**
- * A table with its real column headings and placeholder rows on tablet and
- * up, and stacked placeholder cards on phones.
+ * A table with its real column headings and placeholder rows where it fits,
+ * and placeholder cards on narrower screens.
  */
 export function TableSkeleton({
   columns,
   rows = 6,
   mobileRows = 3,
+  tableFrom = "md",
   className,
 }: {
   columns: readonly SkeletonColumn[]
   rows?: number
   mobileRows?: number
+  tableFrom?: TableFrom
   className?: string
 }) {
   const normalized = columns.map(normalizeColumn)
 
   return (
     <>
-      <div className="md:hidden">
+      <div className={cardsUntilClassName[tableFrom]}>
         <MobileRowsSkeleton rows={mobileRows} />
       </div>
-      <div className={cn("hidden overflow-hidden rounded-md border md:block", className)}>
+      <div className={cn("hidden overflow-hidden rounded-md border", tableFromClassName[tableFrom], className)}>
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -221,11 +238,13 @@ export function TableCardSkeleton({
   toolbar = true,
   filters = 1,
   action = false,
+  tableFrom,
   className,
 }: {
   title: string
   columns: readonly SkeletonColumn[]
   rows?: number
+  tableFrom?: TableFrom
   /** Show the search box row above the table. */
   toolbar?: boolean
   /** Select placeholders beside the search box. */
@@ -244,7 +263,7 @@ export function TableCardSkeleton({
       </CardHeader>
       <CardContent className="space-y-4">
         {toolbar ? <ToolbarSkeleton filters={filters} /> : null}
-        <TableSkeleton columns={columns} rows={rows} />
+        <TableSkeleton columns={columns} rows={rows} mobileRows={rows} tableFrom={tableFrom} />
       </CardContent>
     </Card>
   )

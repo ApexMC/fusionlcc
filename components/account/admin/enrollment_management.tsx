@@ -239,7 +239,7 @@ export function EnrollmentManagement({
               </div>
             </div>
             {pendingEnrollments.length ? (
-              <div className="mt-4 space-y-3 md:hidden p-2">
+              <div className="mt-1 p-2 grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:hidden">
                 {pendingEnrollments.map((enrollment) => {
                   const isExpanded =
                     expandedPendingEnrollmentId === enrollment.enrollmentId
@@ -271,7 +271,7 @@ export function EnrollmentManagement({
                         type="button"
                         size="lg"
                         variant={isExpanded ? "secondary" : "outline"}
-                        className="mt-3 h-10 w-full justify-between"
+                        className="mt-3 h-10 w-full justify-between md:hidden"
                         aria-expanded={isExpanded}
                         onClick={() =>
                           setExpandedPendingEnrollmentId((current) =>
@@ -290,92 +290,91 @@ export function EnrollmentManagement({
                           }
                         />
                       </Button>
-                      {isExpanded ? (
-                        <div className="mt-3">
-                          <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-                            <div>
-                              <div className="text-xs font-medium text-muted-foreground">
-                                Athlete
-                              </div>
-                              <div>{enrollment.athleteName}</div>
+                      {/* Tablets have room to show the decision right away. */}
+                      <div className={isExpanded ? "mt-3" : "mt-3 hidden md:block"}>
+                        <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                          <div>
+                            <div className="text-xs font-medium text-muted-foreground">
+                              Athlete
                             </div>
-                            <div>
-                              <div className="text-xs font-medium text-muted-foreground">
-                                Parent
-                              </div>
-                              <div>{enrollment.parentName}</div>
-                              {enrollment.parentPhone ? (
-                                <div className="text-xs text-muted-foreground">
-                                  {formatPhoneNumber(enrollment.parentPhone)}
-                                </div>
-                              ) : null}
-                            </div>
-                            <div>
-                              <div className="text-xs font-medium text-muted-foreground">
-                                Class
-                              </div>
-                              <div>{enrollment.className}</div>
-                              {enrollment.scheduleLabel ? (
-                                <div className="text-xs text-muted-foreground">
-                                  {enrollment.scheduleLabel}
-                                </div>
-                              ) : null}
-                              {enrollment.classType ? (
-                                <div className="text-xs text-muted-foreground">
-                                  {enrollment.classType}
-                                </div>
-                              ) : null}
-                            </div>
+                            <div>{enrollment.athleteName}</div>
                           </div>
-                          <div className="mt-3 grid grid-cols-2 gap-2">
-                            <Button
-                              type="button"
-                              size="lg"
-                              disabled={Boolean(busyId)}
-                              onClick={() =>
-                                updateStatus(
-                                  enrollment.enrollmentId,
-                                  "approved"
-                                )
-                              }
-                            >
-                              <Check />
-                              {busyId === enrollment.enrollmentId
-                                ? "Saving"
-                                : "Approve"}
-                            </Button>
-                            <Button
-                              type="button"
-                              size="lg"
-                              variant="destructive"
-                              disabled={Boolean(busyId)}
-                              onClick={() =>
-                                requestStatusChange(enrollment, "denied")
-                              }
-                            >
-                              <X />
-                              Deny
-                            </Button>
+                          <div>
+                            <div className="text-xs font-medium text-muted-foreground">
+                              Parent
+                            </div>
+                            <div>{enrollment.parentName}</div>
+                            {enrollment.parentPhone ? (
+                              <div className="text-xs text-muted-foreground">
+                                {formatPhoneNumber(enrollment.parentPhone)}
+                              </div>
+                            ) : null}
                           </div>
-                          <div className="mt-3">
-                            <ReassignEnrollmentDialog
-                              enrollment={enrollment}
-                              schedules={schedules}
-                              disabled={Boolean(busyId)}
-                              triggerClassName="w-full"
-                              triggerSize="lg"
-                              onReassigned={() => router.refresh()}
-                            />
+                          <div>
+                            <div className="text-xs font-medium text-muted-foreground">
+                              Class
+                            </div>
+                            <div>{enrollment.className}</div>
+                            {enrollment.scheduleLabel ? (
+                              <div className="text-xs text-muted-foreground">
+                                {enrollment.scheduleLabel}
+                              </div>
+                            ) : null}
+                            {enrollment.classType ? (
+                              <div className="text-xs text-muted-foreground">
+                                {enrollment.classType}
+                              </div>
+                            ) : null}
                           </div>
                         </div>
-                      ) : null}
+                        <div className="mt-3 grid grid-cols-2 gap-2">
+                          <Button
+                            type="button"
+                            size="lg"
+                            disabled={Boolean(busyId)}
+                            onClick={() =>
+                              updateStatus(
+                                enrollment.enrollmentId,
+                                "approved"
+                              )
+                            }
+                          >
+                            <Check />
+                            {busyId === enrollment.enrollmentId
+                              ? "Saving"
+                              : "Approve"}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="lg"
+                            variant="destructive"
+                            disabled={Boolean(busyId)}
+                            onClick={() =>
+                              requestStatusChange(enrollment, "denied")
+                            }
+                          >
+                            <X />
+                            Deny
+                          </Button>
+                        </div>
+                        <div className="mt-3">
+                          <ReassignEnrollmentDialog
+                            enrollment={enrollment}
+                            schedules={schedules}
+                            disabled={Boolean(busyId)}
+                            triggerClassName="w-full"
+                            triggerSize="lg"
+                            onReassigned={() => router.refresh()}
+                          />
+                        </div>
+                      </div>
                     </div>
                   )
                 })}
               </div>
             ) : null}
             {pendingEnrollments.length ? (
-              <div className="mt-4 hidden max-h-[16rem] min-h-0 overflow-y-auto rounded-md border bg-background md:block">
+              <div className="mt-4 hidden max-h-[16rem] min-h-0 overflow-y-auto rounded-md border bg-background xl:block">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -463,7 +462,7 @@ export function EnrollmentManagement({
               </div>
             ) : null}
           </div>
-          <div className="max-h-[min(55rem,55svh)] min-h-0 overflow-y-auto space-y-3 md:hidden">
+          <div className="max-h-[min(55rem,75svh)] overflow-y-auto grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:hidden">
             {filteredEnrollments.length ? (
               filteredEnrollments.map((enrollment) => {
                 const isExpanded =
@@ -609,7 +608,7 @@ export function EnrollmentManagement({
               </div>
             )}
           </div>
-          <div className="hidden max-h-[min(55rem,55svh)] min-h-0 overflow-y-auto rounded-md border md:block">
+          <div className="hidden max-h-[min(55rem,55svh)] min-h-0 overflow-y-auto rounded-md border xl:block">
             <Table>
               <TableHeader className="sticky top-0 bg-background">
                 <TableRow>

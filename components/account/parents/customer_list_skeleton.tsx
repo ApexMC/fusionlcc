@@ -39,7 +39,7 @@ export function CustomerListSkeleton() {
         <Skeleton className="h-4 w-28" />
       </div>
       <div className="px-4">
-        <TableSkeleton columns={customerColumns} rows={8} />
+        <TableSkeleton columns={customerColumns} rows={8} mobileRows={6} tableFrom="xl" />
       </div>
     </Card>
   )

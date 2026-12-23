@@ -18,6 +18,7 @@ export function SessionReviewSkeleton({ program }: { program: "class" | "cheer" 
           />
         </div>
         <TableSkeleton
+          tableFrom="lg"
           rows={program === "cheer" ? 4 : 6}
           columns={[
             "Session",

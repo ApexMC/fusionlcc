@@ -290,7 +290,7 @@ function CoachPunchGroup({
           ) : null}
           {entries.length ? (
             <>
-              <div className="mt-4 space-y-3 pr-1 max-h-100 overflow-y-auto md:hidden">
+              <div className="mt-4 grid grid-cols-1 items-start gap-3 md:grid-cols-2 lg:hidden">
                 {entries.map((entry) => {
                   const status = localStatuses[entry.entryId] ?? entry.status
 
@@ -305,7 +305,7 @@ function CoachPunchGroup({
                   )
                 })}
               </div>
-              <div className="mt-4 hidden max-h-100 min-h-0 overflow-y-auto rounded-md border md:block">
+              <div className="mt-4 hidden rounded-md border lg:block">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -498,7 +498,7 @@ export function AdminTimeClockReview({
           </div>
         </div>
       </CardHeader>
-      <CardContent className="max-h-[min(42rem,75svh)] min-h-0 space-y-4 overflow-y-auto overscroll-contain pr-3 [scrollbar-gutter:stable]">
+      <CardContent className="space-y-4 xl:max-h-[min(42rem,75svh)] xl:min-h-0 xl:overflow-y-auto xl:overscroll-contain xl:pr-3 xl:[scrollbar-gutter:stable]">
         {!timeClockReview.tableReady ? (
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
             {timeClockReview.message}

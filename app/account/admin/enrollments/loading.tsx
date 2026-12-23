@@ -20,6 +20,8 @@ function EnrollmentCardSkeleton({ title, program }: { title: string; program: st
           <Skeleton className="mt-2 h-4 w-56" />
         </div>
         <TableSkeleton
+          tableFrom="xl"
+          mobileRows={6}
           columns={[
             "ID",
             "Athlete",

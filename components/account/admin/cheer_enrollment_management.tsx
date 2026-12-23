@@ -633,7 +633,81 @@ export function CheerEnrollmentManagement({
               </div>
             </div>
             {pendingEnrollments.length ? (
-              <div className="hidden max-h-[16rem] overflow-y-auto rounded-md border bg-background md:block">
+              <div className="mt-1 p-2 grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:hidden">
+                {pendingEnrollments.map((enrollment) => (
+                  <div
+                    key={enrollment.enrollmentId}
+                    className="rounded-lg border bg-background p-3"
+                  >
+                    <div className="font-medium">
+                      {enrollment.athleteName} / {enrollment.teamName}
+                    </div>
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      #{enrollment.enrollmentId} · Requested{" "}
+                      {formatEnrollmentRequestDateTime(enrollment.createdAt)}
+                    </div>
+                    <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+                      <div>
+                        <div className="text-xs font-medium text-muted-foreground">
+                          Parent
+                        </div>
+                        <div>{enrollment.parentName}</div>
+                        {enrollment.parentPhone ? (
+                          <div className="text-xs text-muted-foreground">
+                            {formatPhoneNumber(enrollment.parentPhone)}
+                          </div>
+                        ) : null}
+                      </div>
+                      {enrollment.scheduleLabel ? (
+                        <div>
+                          <div className="text-xs font-medium text-muted-foreground">
+                            Schedule
+                          </div>
+                          <div>{enrollment.scheduleLabel}</div>
+                        </div>
+                      ) : null}
+                    </div>
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      <Button
+                        type="button"
+                        size="lg"
+                        disabled={Boolean(busyId)}
+                        onClick={() =>
+                          updateStatus(enrollment.enrollmentId, "approved")
+                        }
+                      >
+                        <Check />
+                        {busyId === enrollment.enrollmentId
+                          ? "Saving"
+                          : "Approve"}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="lg"
+                        variant="destructive"
+                        disabled={Boolean(busyId)}
+                        onClick={() =>
+                          requestStatusChange(enrollment, "denied")
+                        }
+                      >
+                        <X />
+                        Deny
+                      </Button>
+                    </div>
+                    <div className="mt-3">
+                      <ReassignCheerEnrollmentDialog
+                        enrollment={enrollment}
+                        teams={teams}
+                        disabled={Boolean(busyId)}
+                        onReassigned={() => router.refresh()}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {pendingEnrollments.length ? (
+              <div className="hidden max-h-[16rem] overflow-y-auto rounded-md border bg-background xl:block">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -714,7 +788,7 @@ export function CheerEnrollmentManagement({
             ) : null}
           </div>
 
-          <div className="max-h-[min(55rem,55svh)] space-y-3 overflow-y-auto md:hidden">
+          <div className="max-h-[min(55rem,75svh)] overflow-y-auto grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:hidden">
             {filteredEnrollments.length ? (
               filteredEnrollments.map((enrollment) => {
                 const isExpanded = expandedId === enrollment.enrollmentId
@@ -734,6 +808,18 @@ export function CheerEnrollmentManagement({
                         </div>
                       </div>
                       <EnrollmentStatusBadge status={enrollment.status} />
+                    </div>
+                    <div className="mt-2 flex items-center gap-1.5">
+                      <span className="text-xs text-muted-foreground">
+                        Payment
+                      </span>
+                      <EnrollmentStatusBadge
+                        status={
+                          enrollment.paymentStatus ??
+                          enrollment.subscriptionStatus ??
+                          "not_started"
+                        }
+                      />
                     </div>
                     <Button
                       type="button"
@@ -774,7 +860,20 @@ export function CheerEnrollmentManagement({
                               Parent
                             </div>
                             <div>{enrollment.parentName}</div>
+                            {enrollment.parentPhone ? (
+                              <div className="text-xs text-muted-foreground">
+                                {formatPhoneNumber(enrollment.parentPhone)}
+                              </div>
+                            ) : null}
                           </div>
+                          {enrollment.scheduleLabel ? (
+                            <div className="col-span-2">
+                              <div className="text-xs font-medium text-muted-foreground">
+                                Schedule
+                              </div>
+                              <div>{enrollment.scheduleLabel}</div>
+                            </div>
+                          ) : null}
                         </div>
                         <label className="grid gap-1 text-xs font-medium text-muted-foreground">
                           Update Status
@@ -808,7 +907,7 @@ export function CheerEnrollmentManagement({
             )}
           </div>
 
-          <div className="hidden max-h-[min(55rem,55svh)] overflow-y-auto rounded-md border md:block">
+          <div className="hidden max-h-[min(55rem,55svh)] overflow-y-auto rounded-md border xl:block">
             <Table>
               <TableHeader className="sticky top-0 bg-background">
                 <TableRow>

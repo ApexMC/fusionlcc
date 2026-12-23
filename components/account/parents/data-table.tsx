@@ -174,11 +174,11 @@ export function DataTable<TData, TValue>({
             {(totalCount ?? table.getCoreRowModel().rows.length).toLocaleString()} {countNoun}
           </p>
         </div>
-        <div className="md:hidden">
+        <div className="xl:hidden">
           <MobileDataTable
             rows={visibleRows}
             loading={loading}
-            skeletonRowCount={Math.min(skeletonRowCount, 4)}
+            skeletonRowCount={Math.min(skeletonRowCount, 6)}
             getRowId={getRowId}
             expandedRowId={expandedRowId}
             onExpandedRowIdChange={setExpandedRowId}
@@ -187,7 +187,7 @@ export function DataTable<TData, TValue>({
             emptyState={emptyState}
           />
         </div>
-        <div className="mx-4 hidden max-h-[min(40rem,70svh)] overflow-y-auto rounded-md border md:block">
+        <div className="mx-4 hidden max-h-[min(40rem,70svh)] overflow-y-auto rounded-md border xl:block">
           <Table>
             <TableHeader className="sticky top-0 z-10 bg-background">
               {table.getHeaderGroups().map((headerGroup) => (
