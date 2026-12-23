@@ -1,3 +1,4 @@
+import { Suspense } from "react"
 import { CreditCard } from "lucide-react"
 
 import {
@@ -8,6 +9,7 @@ import { CheerBillingManager } from "@/components/account/admin/cheer_billing_ma
 import { ClassBillingManager } from "@/components/account/admin/class_billing_manager"
 import { getAdminBillingData } from "@/lib/account/data"
 import { requireAdminOwnerAccountSession } from "@/app/account/_lib/route-guards"
+import { UnlinkedSubscriptionsSection, UnlinkedSubscriptionsSkeleton } from "./unlinked_subscriptions_section"
 
 export default async function AdminBillingPage() {
   await requireAdminOwnerAccountSession()
@@ -22,6 +24,10 @@ export default async function AdminBillingPage() {
         icon={CreditCard}
         backLabel="Dashboard"
       />
+      {/* Stripe is slower than the database; stream this list in. */}
+      <Suspense fallback={<UnlinkedSubscriptionsSkeleton />}>
+        <UnlinkedSubscriptionsSection />
+      </Suspense>
       <ClassBillingManager classes={billingData.classBilling} />
       <CheerBillingManager teams={billingData.cheerBilling} />
     </AccountDashboardFrame>

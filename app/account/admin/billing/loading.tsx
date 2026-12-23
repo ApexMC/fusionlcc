@@ -2,6 +2,7 @@ import { CreditCard } from "lucide-react"
 
 import { AccountPageSkeleton } from "@/components/account/page_skeleton"
 import { TableCardSkeleton } from "@/components/account/skeletons"
+import { UnlinkedSubscriptionsSkeleton } from "./unlinked_subscriptions_section"
 
 export default function BillingLoading() {
   return (
@@ -11,6 +12,7 @@ export default function BillingLoading() {
       icon={CreditCard}
       className="max-w-[90rem]"
     >
+      <UnlinkedSubscriptionsSkeleton />
       <TableCardSkeleton
         title="Program Billing"
         action
