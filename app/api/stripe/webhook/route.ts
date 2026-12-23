@@ -12,6 +12,7 @@ import {
   splitAndFinalizeCheerCheckout,
   updateCheerEnrollmentFromSubscription,
 } from "@/lib/account/cheer-payments"
+import { isEndedSubscription } from "@/lib/account/customer-billing-types"
 import { failedPaymentsCacheTag, stripeRevenueCacheTag } from "@/lib/account/revenue"
 import { getStripe } from "@/lib/stripe/server"
 
@@ -50,6 +51,29 @@ async function findEnrollmentIdBySubscription(subscriptionId: string) {
   }
 
   return data?.enrollment_id ? String(data.enrollment_id) : null
+}
+
+/**
+ * Staff can create a subscription in the Stripe Dashboard, so it names no
+ * enrollment and the family cannot see it until an admin links the two.
+ */
+function logUnlinkedSubscription(
+  subscription: Stripe.Subscription,
+  eventType: Stripe.Event.Type
+) {
+  const details = {
+    eventType,
+    subscriptionId: subscription.id,
+    customerId: getStripeId(subscription.customer),
+    status: subscription.status,
+  }
+
+  if (isEndedSubscription(subscription.status)) {
+    console.log("[stripe webhook] An ended subscription matches no enrollment. Nothing to link.", details)
+    return
+  }
+
+  console.warn("[stripe webhook] A running subscription matches no enrollment, so the family cannot see it. Link it on the admin Billing page.", details)
 }
 
 async function updatePaymentStatusBySubscription({
@@ -162,6 +186,7 @@ async function handleSubscriptionEvent(
     (await findEnrollmentIdBySubscription(subscription.id))
 
   if (!enrollmentId) {
+    logUnlinkedSubscription(subscription, type)
     return
   }
 
@@ -233,6 +258,8 @@ async function handleInvoiceEvent(
     })
     return
   }
+
+  logUnlinkedSubscription(subscription, eventType)
 
   if (paymentStatus) {
     await updatePaymentStatusBySubscription({

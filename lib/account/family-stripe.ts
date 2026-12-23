@@ -138,7 +138,7 @@ function toFamilyInvoice(invoice: Stripe.Invoice, customerId: string, now: numbe
   }
 }
 
-async function getProductNames(subscriptions: Stripe.Subscription[]) {
+export async function getProductNames(subscriptions: Stripe.Subscription[]) {
   // Expanding data.items.data.price.product exceeds Stripe's four-level
   // expansion limit, so read each distinct product separately.
   const productIds = [...new Set(subscriptions.flatMap((subscription) =>

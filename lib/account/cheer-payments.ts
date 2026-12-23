@@ -926,6 +926,11 @@ export async function updateCheerEnrollmentFromSubscription({
         : null)
 
   if (!role) {
+    console.warn("[updateCheerEnrollmentFromSubscription] A subscription names this enrollment but not whether it is tuition or the fee, so it was not saved. Link it on the admin Billing page.", {
+      enrollmentId,
+      subscriptionId: subscription.id,
+      status: subscription.status,
+    })
     return
   }
 
