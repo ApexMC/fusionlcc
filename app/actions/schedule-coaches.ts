@@ -77,7 +77,7 @@ export async function setScheduleCoach(input: {
     summary: `${input.assigned ? "Assigned" : "Removed"} a coach ${input.assigned ? "to" : "from"} ${input.program} schedule #${input.scheduleId}`,
     details: { coachUserId: input.coachUserId },
   })
-  revalidatePath("/account/admin/staff")
+  revalidatePath("/account/admin/schedules")
   revalidatePath("/account/coach/sessions")
   revalidatePath("/account")
 

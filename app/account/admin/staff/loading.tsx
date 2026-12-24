@@ -26,7 +26,6 @@ export default function StaffLoading() {
           columns={["Name", "Email", "Phone", { label: "Status", shape: "badge" }, { align: "right", shape: "control" }]}
         />
       </div>
-      <SectionCardSkeleton title="Schedule assignments" lines={4} />
     </AccountPageSkeleton>
   )
 }

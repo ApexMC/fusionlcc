@@ -1,11 +1,16 @@
 "use client"
 
 import * as React from "react"
-import { Check, Search, X } from "lucide-react"
+import { Check, X } from "lucide-react"
 
+import {
+  FilterChip,
+  FilterDot,
+  ListPager,
+  ListSearch,
+} from "@/components/account/admin/list_controls"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
 import { SmartSelect } from "@/components/ui/smart-select"
 import {
   Table,
@@ -15,7 +20,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { cn } from "@/lib/utils"
 
 import { EnrollmentActionsMenu } from "./enrollment_actions_menu"
 import {
@@ -279,24 +283,14 @@ function StatusChips({
           value === "all" ? rows.length : rows.filter((row) => row.status === value).length
 
         return (
-          <Button
+          <FilterChip
             key={value}
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-pressed={active === value}
-            className={cn(active === value && "border-primary bg-muted dark:border-primary dark:bg-muted")}
+            active={active === value}
+            label={label}
+            count={count}
+            marker={dotClassName ? <FilterDot className={dotClassName} empty={!count} /> : null}
             onClick={() => onSelect(active === value ? "all" : value)}
-          >
-            {dotClassName ? (
-              <span
-                aria-hidden="true"
-                className={cn("size-2 rounded-full", count ? dotClassName : "bg-border")}
-              />
-            ) : null}
-            {label}
-            <span className="font-normal text-muted-foreground tabular-nums">{count}</span>
-          </Button>
+          />
         )
       })}
     </div>
@@ -384,23 +378,15 @@ export function EnrollmentList({
       </CardHeader>
       <CardContent className="space-y-6">
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-          <div className="relative">
-            <Search
-              className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Input
-              type="search"
-              aria-label={`Search ${text.title.toLowerCase()}`}
-              value={query}
-              onChange={(event) => {
-                onQueryChange(event.target.value)
-                setPage(0)
-              }}
-              placeholder={text.search}
-              className="pl-8 sm:w-72"
-            />
-          </div>
+          <ListSearch
+            label={`Search ${text.title.toLowerCase()}`}
+            value={query}
+            placeholder={text.search}
+            onChange={(value) => {
+              onQueryChange(value)
+              setPage(0)
+            }}
+          />
           <SmartSelect
             aria-label={text.program}
             value={programId}
@@ -531,21 +517,7 @@ export function EnrollmentList({
                   : text.empty}
             </p>
           )}
-          {pageCount > 1 ? (
-            <div className="flex items-center justify-between">
-              <p className="text-xs text-muted-foreground tabular-nums">
-                Page {currentPage + 1} of {pageCount}
-              </p>
-              <div className="flex gap-2">
-                <Button type="button" variant="outline" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
-                  Previous
-                </Button>
-                <Button type="button" variant="outline" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>
-                  Next
-                </Button>
-              </div>
-            </div>
-          ) : null}
+          <ListPager page={currentPage} pageCount={pageCount} onPageChange={setPage} />
         </section>
       </CardContent>
     </Card>

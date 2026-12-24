@@ -53,7 +53,7 @@ export const adminDashboardRoutes = {
   },
   schedules: {
     title: "Schedules",
-    description: "Manage class and cheer practice schedule rows.",
+    description: "Manage class and cheer practice times and who coaches them.",
     href: "/account/admin/schedules",
     icon: CalendarDays,
   },
