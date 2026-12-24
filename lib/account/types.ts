@@ -467,12 +467,15 @@ export type CoachTimeClockEntry = {
   clockInNote: string | null
   clockOutNote: string | null
   status: string
+  /** Set while the clock-out time is an estimate that nobody has confirmed. */
+  autoClockedOutAt: string | null
   createdAt: string | null
   updatedAt: string | null
 }
 
 export type CoachTimeClockData = {
   activeEntry: CoachTimeClockEntry | null
+  entriesToConfirm: CoachTimeClockEntry[]
   recentEntries: CoachTimeClockEntry[]
   tableReady: boolean
   message: string | null

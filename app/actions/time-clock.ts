@@ -20,6 +20,11 @@ function tableErrorMessage(error: { code?: string; message?: string }) {
   return error.message ?? "Time clock could not be updated."
 }
 
+// The database allows one open punch per coach.
+function isOpenPunchConflict(error: { code?: string }) {
+  return error.code === "23505"
+}
+
 function normalizeNote(note: string | null | undefined) {
   const trimmed = note?.trim()
 
@@ -97,7 +102,9 @@ export async function clockInCoach({
   if (error) {
     return {
       ok: false,
-      message: tableErrorMessage(error),
+      message: isOpenPunchConflict(error)
+        ? "You are already clocked in."
+        : tableErrorMessage(error),
     }
   }
 
@@ -286,6 +293,8 @@ export async function updateCoachTimeClockEntry({
       clock_out_at: normalizedClockOutAt,
       clock_in_note: normalizeNote(clockInNote),
       clock_out_note: normalizeNote(clockOutNote),
+      // Saving the times by hand confirms them.
+      auto_clocked_out_at: null,
       updated_at: new Date().toISOString(),
     })
     .eq("time_clock_id", normalizedEntryId)
@@ -296,7 +305,9 @@ export async function updateCoachTimeClockEntry({
   if (error) {
     return {
       ok: false,
-      message: tableErrorMessage(error),
+      message: isOpenPunchConflict(error)
+        ? "This coach already has another active time punch."
+        : tableErrorMessage(error),
     }
   }
 
@@ -312,6 +323,60 @@ export async function updateCoachTimeClockEntry({
   return {
     ok: true,
     message: "Punch updated.",
+  }
+}
+
+/** Accepts the estimated clock-out time on a punch that was closed overnight. */
+export async function confirmAutoClockOut({
+  entryId,
+}: {
+  entryId: string
+}): Promise<ActionResult> {
+  const session = requireStaffSession(await getAccountSession())
+  const normalizedEntryId = entryId.trim()
+
+  if (!normalizedEntryId) {
+    return {
+      ok: false,
+      message: "Choose a time clock entry before confirming it.",
+    }
+  }
+
+  let query = createAdminClient()
+    .from("CoachTimeClockEntries")
+    .update({
+      auto_clocked_out_at: null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("time_clock_id", normalizedEntryId)
+    .not("auto_clocked_out_at", "is", null)
+    .or("status.is.null,status.eq.pending")
+
+  if (!session.isAdmin && !session.isOwner) {
+    query = query.eq("coach_user_id", session.userId)
+  }
+
+  const { data, error } = await query.select("time_clock_id").maybeSingle()
+
+  if (error) {
+    return {
+      ok: false,
+      message: tableErrorMessage(error),
+    }
+  }
+
+  if (!data) {
+    return {
+      ok: false,
+      message: "This punch no longer needs to be confirmed. Refresh to see its current time.",
+    }
+  }
+
+  revalidateTimeClockViews()
+
+  return {
+    ok: true,
+    message: "Clock-out time confirmed.",
   }
 }
 
@@ -343,7 +408,7 @@ async function updateCoachTimeClockEntryStatusAction({
   const supabase = createAdminClient()
   const { data: entry, error: loadError } = await supabase
     .from("CoachTimeClockEntries")
-    .select("time_clock_id,status,clock_out_at")
+    .select("time_clock_id,status,clock_out_at,auto_clocked_out_at")
     .eq("time_clock_id", normalizedEntryId)
     .maybeSingle()
 
@@ -375,7 +440,14 @@ async function updateCoachTimeClockEntryStatusAction({
     }
   }
 
-  const { data, error } = await supabase
+  if (normalizedStatus === "approved" && entry.auto_clocked_out_at) {
+    return {
+      ok: false,
+      message: "Confirm or edit the estimated clock-out time before approving this punch.",
+    }
+  }
+
+  let query = supabase
     .from("CoachTimeClockEntries")
     .update({
       status: normalizedStatus,
@@ -383,8 +455,12 @@ async function updateCoachTimeClockEntryStatusAction({
     })
     .eq("time_clock_id", normalizedEntryId)
     .or("status.is.null,status.eq.pending")
-    .select("time_clock_id")
-    .maybeSingle()
+
+  if (normalizedStatus === "approved") {
+    query = query.is("auto_clocked_out_at", null)
+  }
+
+  const { data, error } = await query.select("time_clock_id").maybeSingle()
 
   if (error) {
     return {

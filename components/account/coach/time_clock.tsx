@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { ConfirmClockOutButton } from "@/components/account/confirm_clock_out_button"
 import { TimeClockEntryEditDialog } from "@/components/account/time_clock_entry_edit_dialog"
 import {
   Table,
@@ -31,9 +32,39 @@ import {
   formatTimeClockTime as formatTime,
   getTimeClockEntryDurationMinutes as getDurationMinutes,
   getTimeClockEntryNote as getEntryNote,
+  getTimeClockEntryStatusLabel as getEntryStatusLabel,
   getTimeClockStatusVariant,
   isPendingTimeClockStatus,
 } from "@/lib/account/time_clock_presentation"
+
+function ClockOutConfirmation({ entry }: { entry: CoachTimeClockEntry }) {
+  return (
+    <div
+      role="status"
+      className="flex flex-col gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between dark:text-amber-200"
+    >
+      <div>
+        <p className="font-medium">
+          Did you finish at {formatTime(entry.clockOutAt)} on{" "}
+          {formatDate(entry.clockInAt)}?
+        </p>
+        <p className="mt-1">
+          You clocked in at {formatTime(entry.clockInAt)} and didn&apos;t clock
+          out, so we estimated when your shift ended. It can&apos;t be approved
+          until the time is confirmed.
+        </p>
+      </div>
+      <div className="flex shrink-0 flex-wrap gap-2">
+        <ConfirmClockOutButton entryId={entry.entryId} label="Yes, confirm" />
+        <TimeClockEntryEditDialog
+          entry={entry}
+          status={entry.status}
+          label="Fix time"
+        />
+      </div>
+    </div>
+  )
+}
 
 function TimeClockEntryMobileRow({
   entry,
@@ -65,7 +96,7 @@ function TimeClockEntryMobileRow({
           </Badge>
           {entry.clockOutAt ? (
             <Badge variant={getTimeClockStatusVariant(entry.status)}>
-              {formatTimeClockStatus(entry.status)}
+              {getEntryStatusLabel(entry, entry.status)}
             </Badge>
           ) : null}
         </div>
@@ -154,6 +185,9 @@ export function CoachTimeClock({
             {timeClock.message}
           </div>
         ) : null}
+        {timeClock.entriesToConfirm.map((entry) => (
+          <ClockOutConfirmation key={entry.entryId} entry={entry} />
+        ))}
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
           <div className="rounded-lg border p-4">
             <div className="flex flex-wrap items-center gap-2">
@@ -261,7 +295,9 @@ export function CoachTimeClock({
                           </TableCell>
                           <TableCell>
                             <Badge variant={getTimeClockStatusVariant(entry.status)}>
-                              {formatTimeClockStatus(entry.status)}
+                              {entry.clockOutAt
+                                ? getEntryStatusLabel(entry, entry.status)
+                                : formatTimeClockStatus(entry.status)}
                             </Badge>
                           </TableCell>
                           {hasEditableRecentEntries ? (

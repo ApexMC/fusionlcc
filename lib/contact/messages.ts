@@ -232,6 +232,20 @@ export function staffInviteMessage(firstName: string, link: string, reminder: bo
   }
 }
 
+export function clockOutReminderMessage(clockedInAt: string, timeClockUrl: string): EmailMessage {
+  return {
+    subject: "Reminder: you're still clocked in",
+    category: "Time clock",
+    title: "Are you still working?",
+    blocks: [
+      `You clocked in at ${clockedInAt} today and haven't clocked out yet.`,
+      "If you're done for the day, please clock out now. If you're still working, you can ignore this email.",
+      { label: "Open time clock", url: timeClockUrl, showUrl: true },
+      "Shifts left open are closed overnight with an estimated time, and you'll be asked to confirm it.",
+    ],
+  }
+}
+
 export function paymentReminderMessage({
   firstName,
   invoices,

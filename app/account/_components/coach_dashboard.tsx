@@ -32,20 +32,40 @@ function needsAttendanceReview(session: ClassSessionDisplayRecord, todayDateKey:
   )
 }
 
+// A shift closed overnight needs the coach's answer, so it outranks the clock itself.
+function getTimeClockSummary({ activeEntry, entriesToConfirm }: CoachDashboardData["timeClock"]) {
+  if (entriesToConfirm.length) {
+    return {
+      badge: "Confirm time",
+      value: "Confirm time",
+      detail: `${countLabel(entriesToConfirm.length, "shift", "shifts")} closed without a clock-out`,
+      tone: "warning",
+    } as const
+  }
+
+  return activeEntry
+    ? ({ badge: "Clocked in", value: "Active", detail: "You are currently clocked in", tone: "success" } as const)
+    : ({ badge: "Ready", value: "Ready", detail: "No active shift", tone: "default" } as const)
+}
+
 function getCoachDashboardLinks(data: CoachDashboardData, unfilled: number): DashboardNavItem[] {
+  const timeClock = getTimeClockSummary(data.timeClock)
+
   return coachDashboardSections.map((section) =>
     section.href.endsWith("/sessions")
       ? { ...section, detail: attendanceReviewLabel(unfilled) }
       : {
           ...section,
-          badge: data.timeClock.activeEntry ? "Clocked in" : "Ready",
-          tone: data.timeClock.activeEntry ? "success" : "default",
+          badge: timeClock.badge,
+          tone: timeClock.tone,
           detail: countLabel(data.timeClock.recentEntries.length, "recent entry", "recent entries"),
         }
   )
 }
 
 function getCoachDashboardStats(data: CoachDashboardData, unfilled: number): DashboardStat[] {
+  const timeClock = getTimeClockSummary(data.timeClock)
+
   return [
     {
       label: "Session Attendance",
@@ -56,10 +76,10 @@ function getCoachDashboardStats(data: CoachDashboardData, unfilled: number): Das
     },
     {
       label: "Time clock",
-      value: data.timeClock.activeEntry ? "Active" : "Ready",
+      value: timeClock.value,
       href: coachDashboardRoutes.timeClock.href,
-      detail: data.timeClock.activeEntry ? "You are currently clocked in" : "No active shift",
-      tone: data.timeClock.activeEntry ? "success" : "default",
+      detail: timeClock.detail,
+      tone: timeClock.tone,
     },
   ]
 }

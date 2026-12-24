@@ -101,6 +101,7 @@ function buildTimeClockExportRows(data: AdminReportingData): CsvRow[] {
       "Work date": entry.workDate,
       "Clock in": entry.clockInAt,
       "Clock out": entry.clockOutAt,
+      "Clock-out estimated": entry.autoClockedOutAt ? "Yes" : "No",
       Hours: getEntryHours(entry.clockInAt, entry.clockOutAt),
       Status: entry.status,
       "Clock-in note": entry.clockInNote,

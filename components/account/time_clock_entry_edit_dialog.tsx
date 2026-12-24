@@ -77,12 +77,14 @@ export function TimeClockEntryEditDialog({
   status = entry.status,
   disabled = false,
   iconOnly = false,
+  label = "Edit",
   onSaved,
 }: {
   entry: CoachTimeClockEntry
   status?: string
   disabled?: boolean
   iconOnly?: boolean
+  label?: string
   onSaved?: () => void
 }) {
   const [open, setOpen] = React.useState(false)
@@ -209,7 +211,7 @@ export function TimeClockEntryEditDialog({
           title={canEdit ? "Edit punch" : "Punch is locked"}
         >
           <Pencil />
-          <span className={iconOnly ? "sr-only" : undefined}>Edit</span>
+          <span className={iconOnly ? "sr-only" : undefined}>{label}</span>
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-lg">

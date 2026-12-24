@@ -85,6 +85,14 @@ export function isPendingTimeClockStatus(status: string) {
   return status.trim().toLowerCase() === "pending"
 }
 
+/** The clock-out time was estimated overnight and nobody has confirmed it yet. */
+export function needsClockOutConfirmation(
+  entry: CoachTimeClockEntry,
+  status = entry.status
+) {
+  return Boolean(entry.autoClockedOutAt) && isPendingTimeClockStatus(status)
+}
+
 export function getTimeClockStatusVariant(status: string) {
   const normalized = status.toLowerCase()
 
@@ -118,5 +126,9 @@ export function getTimeClockEntryStatusLabel(
   entry: CoachTimeClockEntry,
   status: string
 ) {
+  if (needsClockOutConfirmation(entry, status)) {
+    return "confirm time"
+  }
+
   return entry.clockOutAt ? formatTimeClockStatus(status) : "on the clock"
 }

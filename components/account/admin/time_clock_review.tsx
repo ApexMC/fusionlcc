@@ -5,6 +5,7 @@ import { Check, ChevronDown, Clock, History, X } from "lucide-react"
 import { useRouter } from "next/navigation"
 
 import { updateCoachTimeClockEntryStatus } from "@/app/actions/time-clock"
+import { ConfirmClockOutButton } from "@/components/account/confirm_clock_out_button"
 import { TimeClockEntryEditDialog } from "@/components/account/time_clock_entry_edit_dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -34,6 +35,7 @@ import {
   getTimeClockEntryStatusLabel as getEntryStatusLabel,
   getTimeClockEntryStatusVariant as getEntryStatusVariant,
   isPendingTimeClockStatus,
+  needsClockOutConfirmation,
   parseTimeClockDate,
 } from "@/lib/account/time_clock_presentation"
 
@@ -66,15 +68,22 @@ function PunchDecisionControls({
 
   return (
     <div className="flex gap-2">
-      <Button
-        type="button"
-        size="sm"
-        disabled={Boolean(busyId) || !canReview}
-        onClick={() => onUpdate(entry.entryId, "approved")}
-      >
-        <Check />
-        {busy ? "Saving" : "Approve"}
-      </Button>
+      {needsClockOutConfirmation(entry, status) ? (
+        <ConfirmClockOutButton
+          entryId={entry.entryId}
+          disabled={Boolean(busyId)}
+        />
+      ) : (
+        <Button
+          type="button"
+          size="sm"
+          disabled={Boolean(busyId) || !canReview}
+          onClick={() => onUpdate(entry.entryId, "approved")}
+        >
+          <Check />
+          {busy ? "Saving" : "Approve"}
+        </Button>
+      )}
       <Button
         type="button"
         size="sm"
@@ -113,6 +122,7 @@ function PunchMobileCard({
           <div className="text-xs text-muted-foreground">
             {formatTime(entry.clockInAt)} -{" "}
             {entry.clockOutAt ? formatTime(entry.clockOutAt) : "Active"}
+            {needsClockOutConfirmation(entry, status) ? " (estimated)" : null}
           </div>
         </div>
         <Badge variant={getEntryStatusVariant(entry, status)}>
@@ -335,6 +345,11 @@ function CoachPunchGroup({
                             {entry.clockOutAt
                               ? formatTime(entry.clockOutAt)
                               : "Active"}
+                            {needsClockOutConfirmation(entry, status) ? (
+                              <span className="block text-xs text-muted-foreground">
+                                Estimated
+                              </span>
+                            ) : null}
                           </TableCell>
                           <TableCell>
                             {formatDuration(getDurationMinutes(entry))}

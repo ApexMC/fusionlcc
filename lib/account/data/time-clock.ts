@@ -22,6 +22,7 @@ export function toCoachTimeClockEntry(row: CoachTimeClockRow): CoachTimeClockEnt
     clockInNote: row.clock_in_note ?? null,
     clockOutNote: row.clock_out_note ?? null,
     status: normalizeTimeClockStatus(row.status),
+    autoClockedOutAt: row.auto_clocked_out_at ?? null,
     createdAt: row.created_at ?? null,
     updatedAt: row.updated_at ?? null,
   }
@@ -251,7 +252,7 @@ export async function getCoachTimeClockData(
   userId: string
 ): Promise<CoachTimeClockData> {
   const supabase = createAdminClient()
-  const [recentResult, activeResult] = await Promise.all([
+  const [recentResult, activeResult, confirmResult] = await Promise.all([
     supabase
       .from("CoachTimeClockEntries")
       .select(timeClockSelectColumns)
@@ -265,13 +266,21 @@ export async function getCoachTimeClockData(
       .is("clock_out_at", null)
       .order("clock_in_at", { ascending: false })
       .limit(1),
+    supabase
+      .from("CoachTimeClockEntries")
+      .select(timeClockSelectColumns)
+      .eq("coach_user_id", userId)
+      .not("auto_clocked_out_at", "is", null)
+      .or("status.is.null,status.eq.pending")
+      .order("clock_in_at", { ascending: false }),
   ])
 
-  const error = recentResult.error ?? activeResult.error
+  const error = recentResult.error ?? activeResult.error ?? confirmResult.error
 
   if (error) {
     return {
       activeEntry: null,
+      entriesToConfirm: [],
       recentEntries: [],
       tableReady: false,
       message: error.message,
@@ -286,6 +295,9 @@ export async function getCoachTimeClockData(
 
   return {
     activeEntry: activeEntry ? toCoachTimeClockEntry(activeEntry) : null,
+    entriesToConfirm: ((confirmResult.data ?? []) as CoachTimeClockRow[]).map(
+      toCoachTimeClockEntry
+    ),
     recentEntries,
     tableReady: true,
     message: null,

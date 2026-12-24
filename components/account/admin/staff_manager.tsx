@@ -44,6 +44,13 @@ function StatusBadge({ account }: { account: CoachAccount }) {
   return <Badge variant="outline">Coach</Badge>
 }
 
+/** Lets a long email wrap before the "@" instead of in the middle of a word. */
+function BreakableEmail({ email }: { email: string }) {
+  const at = email.lastIndexOf("@")
+  if (at < 1) return email
+  return <>{email.slice(0, at)}<wbr />{email.slice(at)}</>
+}
+
 export function StaffManager({ accounts }: { accounts: CoachAccount[] }) {
   const [isCreating, setIsCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -300,22 +307,22 @@ export function StaffManager({ accounts }: { accounts: CoachAccount[] }) {
                 <li
                   key={account.userId}
                   className={cn(
-                    "flex flex-wrap items-center justify-between gap-x-4 gap-y-2 p-3",
+                    "flex items-center gap-3 p-3",
                     account.archived && "text-muted-foreground"
                   )}
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 font-medium">
                       {account.name}
                       <StatusBadge account={account} />
                     </div>
-                    <p className="text-sm break-words text-muted-foreground">
-                      {[account.email, account.phone ? formatPhoneNumber(account.phone) : null]
-                        .filter(Boolean)
-                        .join(" · ") || "No contact details"}
-                    </p>
+                    <div className="text-sm break-words text-muted-foreground">
+                      {account.email ? <p><BreakableEmail email={account.email} /></p> : null}
+                      {account.phone ? <p>{formatPhoneNumber(account.phone)}</p> : null}
+                      {!account.email && !account.phone ? <p>No contact details</p> : null}
+                    </div>
                   </div>
-                  {renderActions(account)}
+                  {renderActions(account, "shrink-0 flex-col sm:flex-row")}
                 </li>
               ))}
             </ul>

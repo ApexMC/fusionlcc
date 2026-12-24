@@ -165,6 +165,7 @@ export type CoachTimeClockRow = {
   clock_in_note?: string | null
   clock_out_note?: string | null
   status?: string | null
+  auto_clocked_out_at?: string | null
   created_at?: string | null
   updated_at?: string | null
 }
@@ -177,7 +178,7 @@ export type CoachProfile = {
 export const seasonOrder = ["spring", "summer", "fall", "winter"]
 export const rosterEnrollmentStatuses: ReadonlySet<string> = new Set(ENROLLED_STATUSES)
 export const timeClockSelectColumns =
-  "time_clock_id,coach_user_id,work_date,clock_in_at,clock_out_at,clock_in_note,clock_out_note,status,created_at,updated_at"
+  "time_clock_id,coach_user_id,work_date,clock_in_at,clock_out_at,clock_in_note,clock_out_note,status,auto_clocked_out_at,created_at,updated_at"
 
 export function firstRelation<T>(value: T | T[] | null | undefined) {
   return Array.isArray(value) ? value[0] : value
