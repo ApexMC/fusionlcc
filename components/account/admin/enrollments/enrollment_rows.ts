@@ -22,6 +22,7 @@ export type EnrollmentRowPayment = EnrollmentPaymentStatus | "still_billing" | n
 /** One line of the enrollments page, the same shape for classes and cheer. */
 export type EnrollmentRow = {
   enrollmentId: string
+  athleteId: string | null
   athleteName: string
   parentId: string | null
   parentName: string
@@ -68,7 +69,7 @@ function getRowPayment(
 }
 
 function getBillingFields(
-  record: Pick<EnrollmentDisplayRecord, "subscriptionStatus" | "currentPeriodEnd">,
+  record: Pick<EnrollmentDisplayRecord, "subscriptionStatus" | "currentPeriodEnd" | "subscriptionEndsAt">,
   status: string,
   paymentStatus: EnrollmentPaymentStatus,
   hasSubscription: boolean
@@ -80,6 +81,7 @@ function getBillingFields(
           paymentStatus,
           subscriptionStatus: record.subscriptionStatus,
           currentPeriodEnd: record.currentPeriodEnd,
+          subscriptionEndsAt: record.subscriptionEndsAt,
         })
       : null,
     hasSubscription,
@@ -104,6 +106,7 @@ export function toClassEnrollmentRow(
 
   return {
     enrollmentId: enrollment.enrollmentId,
+    athleteId: enrollment.athleteId,
     athleteName: enrollment.athleteName,
     parentId,
     parentName: enrollment.parentName,
@@ -144,6 +147,7 @@ export function toCheerEnrollmentRow(
 
   return {
     enrollmentId: enrollment.enrollmentId,
+    athleteId: enrollment.athleteId,
     athleteName: enrollment.athleteName,
     parentId: enrollment.parentId,
     parentName: enrollment.parentName,

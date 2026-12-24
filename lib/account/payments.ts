@@ -8,6 +8,7 @@ import { resolveBillingDay } from "@/lib/account/data"
 import { fetchAllRows } from "@/lib/account/pagination"
 import { isEndedSubscription, isOverdueSubscription } from "@/lib/account/customer-billing-types"
 import { CLASS_PAYMENT_WAIVER_CHEER_STATUSES, ENROLLED_STATUSES } from "@/lib/account/parent-enrollments"
+import { saveScheduledEnd } from "@/lib/account/scheduled-end"
 import {
   cancelSubscriptionNow,
   expireOpenCheckouts,
@@ -157,7 +158,7 @@ export function ensureApprovedEnrollment(enrollment: EnrollmentRecord) {
 }
 
 /** An approved or active cheer enrollment covers the athlete's class fees. */
-async function hasClassPaymentWaiver(athleteId: string | number) {
+export async function hasClassPaymentWaiver(athleteId: string | number) {
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from("CheerEnrollments")
@@ -181,6 +182,7 @@ export async function ensureClassPaymentRequired(athleteId: string | number) {
   }
 }
 
+/** Returns false when the subscription had already ended. */
 async function cancelClassSubscription({
   subscriptionId,
   enrollmentId,
@@ -202,9 +204,15 @@ async function cancelClassSubscription({
     throw new Error(`Class subscription ${subscriptionId} does not match this athlete's enrollment.`)
   }
 
+  const wasRunning = !isEndedSubscription(subscription.status)
   await cancelSubscriptionNow(subscription)
+  return wasRunning
 }
 
+/**
+ * Marks an athlete's classes as covered by cheer and ends their class billing.
+ * Returns how many class subscriptions were canceled.
+ */
 export async function cancelClassSubscriptionsForAthlete(
   athleteId: string | number,
   { beforeCancel }: { beforeCancel?: () => Promise<void> } = {}
@@ -219,6 +227,8 @@ export async function cancelClassSubscriptionsForAthlete(
       .order("enrollment_id", { ascending: true })
       .range(from, to)
   )
+
+  let canceledCount = 0
 
   for (const enrollment of enrollments) {
     // Persist the waiver before canceling Stripe so its cancellation webhook
@@ -248,7 +258,9 @@ export async function cancelClassSubscriptionsForAthlete(
 
     if (subscriptionId) {
       await beforeCancel?.()
-      await cancelClassSubscription({ subscriptionId, enrollmentId: enrollment.enrollment_id, athleteId })
+      if (await cancelClassSubscription({ subscriptionId, enrollmentId: enrollment.enrollment_id, athleteId })) {
+        canceledCount += 1
+      }
     }
 
     let cleanup = supabase
@@ -274,6 +286,8 @@ export async function cancelClassSubscriptionsForAthlete(
       throw new Error(cleanupError.message)
     }
   }
+
+  return canceledCount
 }
 
 /**
@@ -554,19 +568,36 @@ function getEnrollmentStatusFromSubscription(
   return "inactive"
 }
 
-export async function updateEnrollmentFromSubscription({
-  enrollmentId,
-  customerId,
-  subscription,
-  paymentStatus,
-  eventType,
-}: {
+type SubscriptionUpdate = {
   enrollmentId: string | number
   customerId?: string | null
   subscription: Stripe.Subscription
   paymentStatus?: string | null
   eventType?: Stripe.Event.Type
-}) {
+}
+
+/**
+ * Saves a subscription's current state on its class enrollment. Stripe sends
+ * several events for one checkout at the same moment, so another can save
+ * between this one's read and write. Start over then instead of losing what
+ * this event says; if it keeps happening, throwing makes Stripe send it again.
+ */
+export async function updateEnrollmentFromSubscription(update: SubscriptionUpdate) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (await saveSubscriptionOnEnrollment(update)) return
+  }
+
+  throw new Error(`Enrollment ${update.enrollmentId} kept changing while its subscription was saved.`)
+}
+
+/** Returns false when the enrollment changed after it was read. */
+async function saveSubscriptionOnEnrollment({
+  enrollmentId,
+  customerId,
+  subscription,
+  paymentStatus,
+  eventType,
+}: SubscriptionUpdate): Promise<boolean> {
   const supabase = createAdminClient()
   const { data: enrollment, error: enrollmentError } = await supabase
     .from("Enrollments")
@@ -579,7 +610,13 @@ export async function updateEnrollmentFromSubscription({
   }
 
   if (!enrollment) {
-    throw new Error(`Enrollment ${enrollmentId} was not found.`)
+    // Failing here would only make Stripe resend an event nothing can use.
+    console.error("[updateEnrollmentFromSubscription] A subscription names an enrollment that no longer exists. If it is still running, cancel it on the admin Billing page.", {
+      enrollmentId,
+      subscriptionId: subscription.id,
+      status: subscription.status,
+    })
+    return true
   }
 
   const savedSubscriptionId = enrollment.stripe_subscription_id as string | null
@@ -587,12 +624,12 @@ export async function updateEnrollmentFromSubscription({
 
   // A late event for a subscription this enrollment has already moved on from.
   if (!isSavedSubscription && isEndedSubscription(subscription.status)) {
-    return
+    return true
   }
 
   if (enrollment.payment_status === "payment_not_required") {
     if (subscription.status === "canceled") {
-      return
+      return true
     }
 
     if (await hasClassPaymentWaiver(enrollment.athlete_id)) {
@@ -605,7 +642,7 @@ export async function updateEnrollmentFromSubscription({
         })
       }
       await cancelClassSubscription({ subscriptionId: subscription.id, enrollmentId, athleteId: enrollment.athlete_id })
-      return
+      return true
     }
 
     // The cheer enrollment that covered this class has ended, so this is a
@@ -627,7 +664,7 @@ export async function updateEnrollmentFromSubscription({
       savedSubscriptionId,
       subscriptionId: subscription.id,
     })
-    return
+    return true
   }
 
   // Billing details stay current on a closed enrollment, but a Stripe event
@@ -677,6 +714,12 @@ export async function updateEnrollmentFromSubscription({
     paymentStatus && ["past_due", "unpaid"].includes(subscription.status)
       ? "payment_failed"
       : normalizeEnrollmentPaymentStatus(paymentStatus)
+  // Stripe only makes an overdue subscription active again once its invoice is
+  // settled, which can happen without a payment event (credit, a voided
+  // invoice, or a payment recorded by hand). The old failure is over.
+  const settledFailure =
+    enrollment.payment_status === "payment_failed" &&
+    ["active", "trialing"].includes(subscription.status)
   let update = supabase
     .from("Enrollments")
     .update({
@@ -691,7 +734,7 @@ export async function updateEnrollmentFromSubscription({
       current_period_end: period.currentPeriodEnd,
       // Subscription-only events contain no new invoice payment result. The
       // last result still applies unless it was for a different subscription.
-      ...(normalizedPaymentStatus !== null || !isSavedSubscription
+      ...(normalizedPaymentStatus !== null || !isSavedSubscription || settledFailure
         ? { payment_status: normalizedPaymentStatus }
         : {}),
       status: enrollmentStatus,
@@ -716,28 +759,20 @@ export async function updateEnrollmentFromSubscription({
     throw new Error(error.message)
   }
 
-  // A concurrent cheer completion can mark the class free after our read.
-  if (!data && subscription.status !== "canceled") {
-    const { data: latestEnrollment, error: latestError } = await supabase
-      .from("Enrollments")
-      .select("athlete_id,payment_status")
-      .eq("enrollment_id", enrollmentId)
-      .maybeSingle()
-
-    if (latestError) {
-      throw new Error(latestError.message)
-    }
-
-    if (latestEnrollment?.payment_status === "payment_not_required") {
-      await cancelClassSubscription({ subscriptionId: subscription.id, enrollmentId, athleteId: latestEnrollment.athlete_id })
-    }
+  // Another event saved a subscription, or a concurrent cheer completion marked
+  // the class free, after our read.
+  if (!data) {
+    return false
   }
 
-  if (data && data.status !== enrollmentStatus) {
+  if (data.status !== enrollmentStatus) {
     throw new Error(
       `Enrollment status did not update. Expected ${enrollmentStatus}, received ${
         data.status ?? "null"
       }.`
     )
   }
+
+  await saveScheduledEnd({ kind: "class", enrollmentId, subscriptions: [subscription] })
+  return true
 }

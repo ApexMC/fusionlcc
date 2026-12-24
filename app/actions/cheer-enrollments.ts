@@ -9,9 +9,11 @@ import {
   getParentForUser,
   requireAdminSession, familyPermissionMessages, hasFamilyPermission } from "@/lib/account/auth"
 import { clearEndedCheerBilling, getCombinedSubscriptionStatus } from "@/lib/account/cheer-payments"
-import { cancelEnrollmentBilling, describeCanceledBilling, type EnrollmentBilling } from "@/lib/account/enrollment-cancellation"
+import { isEndedSubscription } from "@/lib/account/customer-billing-types"
+import { cancelEnrollmentBilling, checkReturnToPending, describeCanceledBilling, type EnrollmentBilling } from "@/lib/account/enrollment-cancellation"
+import { isDuplicateEnrollmentError, saveNewEnrollment } from "@/lib/account/new-enrollment"
 import { OPEN_ENROLLMENT_STATUSES } from "@/lib/account/parent-enrollments"
-import { endClassPaymentWaiver } from "@/lib/account/payments"
+import { cancelClassSubscriptionsForAthlete, endClassPaymentWaiver } from "@/lib/account/payments"
 import { expireOpenCheckouts, isClosedEnrollment } from "@/lib/account/subscription-state"
 import { getParentEmailAddress, sendContactEmail } from "@/lib/contact/email"
 import { cheerApprovalMessage, cheerTryoutMessage } from "@/lib/contact/messages"
@@ -49,6 +51,7 @@ type CheerEnrollmentDecisionContext = {
 
 type ReassignmentCheerTeamRecord = {
   team_id: string | number
+  team_name?: string | null
   tuition_price_id?: string | null
   fee_price_id?: string | null
 }
@@ -57,6 +60,9 @@ type ReassignmentCheerEnrollmentRecord = {
   enrollment_id: string | number
   athlete_id?: string | number | null
   team_id?: string | number | null
+  schedule_id?: string | number | null
+  selection_required?: boolean | null
+  stripe_customer_id?: string | null
   tuition_subscription_id?: string | null
   fee_subscription_id?: string | null
 }
@@ -82,17 +88,7 @@ function normalizeSignature(value: string) {
 }
 
 function getErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "Unknown email error."
-}
-
-function getStripeCustomerId(
-  value: string | { id: string } | null | undefined
-) {
-  if (!value) {
-    return null
-  }
-
-  return typeof value === "string" ? value : value.id
+  return error instanceof Error ? error.message : "Unknown error."
 }
 
 function getCheerReassignmentPriceIds(team: ReassignmentCheerTeamRecord) {
@@ -158,15 +154,7 @@ async function updateCheerSubscriptionPrice({
   priceId: string
   metadata: Record<string, string>
 }) {
-  const subscriptionItems = subscription.items.data
-
-  if (subscriptionItems.length !== 1) {
-    throw new Error(
-      "A cheer Stripe subscription has more than one item. Reassign it in Stripe manually, then update the enrollment."
-    )
-  }
-
-  const subscriptionItem = subscriptionItems[0]
+  const subscriptionItem = subscription.items.data[0]
 
   if (subscriptionItem.price.id === priceId) {
     return stripe.subscriptions.update(subscription.id, { metadata })
@@ -212,46 +200,57 @@ async function updateStripeSubscriptionsForCheerReassignment({
     )
   }
 
-  const { tuitionPriceId, feePriceId } = getCheerReassignmentPriceIds(team)
   const stripe = getStripe()
   const [tuitionSubscription, feeSubscription] = await Promise.all([
     stripe.subscriptions.retrieve(tuitionSubscriptionId),
     stripe.subscriptions.retrieve(feeSubscriptionId),
   ])
 
-  const [updatedTuitionSubscription, updatedFeeSubscription] =
-    await Promise.all([
-      updateCheerSubscriptionPrice({
-        stripe,
-        subscription: tuitionSubscription,
-        priceId: tuitionPriceId,
-        metadata: getCheerReassignmentMetadata({
-          subscription: tuitionSubscription,
-          enrollment,
-          team,
-          tuitionPriceId,
-          feePriceId,
-          role: "tuition",
-        }),
-      }),
-      updateCheerSubscriptionPrice({
+  // Check everything that can be refused before changing either one.
+  const endedCount = [tuitionSubscription, feeSubscription].filter(
+    (subscription) => isEndedSubscription(subscription.status)
+  ).length
+
+  if (endedCount === 2) {
+    return null
+  }
+
+  if (endedCount === 1) {
+    throw new Error(
+      "One of this enrollment's Stripe subscriptions has ended, so the pair cannot move to another team. Nothing was changed."
+    )
+  }
+
+  if ([tuitionSubscription, feeSubscription].some((subscription) => subscription.items.data.length !== 1)) {
+    throw new Error(
+      "A cheer Stripe subscription has more than one item. Reassign it in Stripe manually, then update the enrollment."
+    )
+  }
+
+  const { tuitionPriceId, feePriceId } = getCheerReassignmentPriceIds(team)
+  const metadata = { enrollment, team, tuitionPriceId, feePriceId }
+  const updatedTuitionSubscription = await updateCheerSubscriptionPrice({
+    stripe,
+    subscription: tuitionSubscription,
+    priceId: tuitionPriceId,
+    metadata: getCheerReassignmentMetadata({ ...metadata, subscription: tuitionSubscription, role: "tuition" }),
+  })
+
+  try {
+    return {
+      tuitionSubscription: updatedTuitionSubscription,
+      feeSubscription: await updateCheerSubscriptionPrice({
         stripe,
         subscription: feeSubscription,
         priceId: feePriceId,
-        metadata: getCheerReassignmentMetadata({
-          subscription: feeSubscription,
-          enrollment,
-          team,
-          tuitionPriceId,
-          feePriceId,
-          role: "fee",
-        }),
+        metadata: getCheerReassignmentMetadata({ ...metadata, subscription: feeSubscription, role: "fee" }),
       }),
-    ])
-
-  return {
-    tuitionSubscription: updatedTuitionSubscription,
-    feeSubscription: updatedFeeSubscription,
+    }
+  } catch (error) {
+    // Repeating the move is safe: tuition is already on the new price.
+    throw new Error(
+      `Stripe moved tuition to the new team's price but not the cheer fee. Re-assign it again to finish. ${getErrorMessage(error)}`
+    )
   }
 }
 
@@ -480,23 +479,16 @@ async function createCheerEnrollment({
     }
   }
 
-  const { data, error } = await supabase
-    .from("CheerEnrollments")
-    .insert({
-      athlete_id: normalizedAthleteId,
-      parent_id: athlete.parent_id ?? null,
-      team_id: normalizedTeamId,
-      status,
-    })
-    .select("enrollment_id")
-    .single()
+  const saved = await saveNewEnrollment({
+    kind: "cheer",
+    athleteId: normalizedAthleteId,
+    programId: normalizedTeamId,
+    fields: { parent_id: athlete.parent_id ?? null, status },
+  })
 
-  if (error) {
-    return {
-      ok: false,
-      message: error.message,
-    }
-  }
+  if (!saved.ok) return saved
+
+  const classBilling = status === "active" ? await coverClassesWithCheer(normalizedAthleteId) : null
 
   revalidateEnrollmentPages()
 
@@ -505,8 +497,30 @@ async function createCheerEnrollment({
     message:
       status === "pending"
         ? "Your tryout request was submitted."
-        : "Cheer enrollment created.",
-    enrollmentId: String(data.enrollment_id),
+        : `Cheer enrollment created.${classBilling?.message ?? ""}${classBilling?.warning ? ` ${classBilling.warning}` : ""}`,
+    enrollmentId: saved.enrollmentId,
+  }
+}
+
+/**
+ * An active cheer enrollment covers the athlete's class fees, so their class
+ * billing ends the same way it does when a family pays for cheer. The cheer
+ * status is already saved, so a problem is reported instead of hiding that.
+ */
+async function coverClassesWithCheer(athleteId: string | number): Promise<{ message: string; warning?: string }> {
+  try {
+    const canceled = await cancelClassSubscriptionsForAthlete(athleteId)
+    return {
+      message: canceled
+        ? ` ${canceled === 1 ? "1 class subscription was" : `${canceled} class subscriptions were`} canceled because cheer covers class fees.`
+        : "",
+    }
+  } catch (error) {
+    console.error("Class billing could not be ended for an active cheer enrollment", { athleteId, error })
+    return {
+      message: "",
+      warning: "The cheer enrollment is active, but this athlete's class billing could not be ended. Review this family's billing.",
+    }
   }
 }
 
@@ -836,7 +850,7 @@ async function reassignCheerEnrollmentAction({
   const { data: enrollmentData, error: enrollmentError } = await supabase
     .from("CheerEnrollments")
     .select(
-      "enrollment_id,athlete_id,team_id,tuition_subscription_id,fee_subscription_id"
+      "enrollment_id,athlete_id,team_id,schedule_id,selection_required,stripe_customer_id,tuition_subscription_id,fee_subscription_id"
     )
     .eq("enrollment_id", normalizedEnrollmentId)
     .maybeSingle()
@@ -858,7 +872,7 @@ async function reassignCheerEnrollmentAction({
 
   const { data: teamData, error: teamError } = await supabase
     .from("CheerTeams")
-    .select("team_id,tuition_price_id,fee_price_id")
+    .select("team_id,team_name,tuition_price_id,fee_price_id")
     .eq("team_id", normalizedTeamId)
     .maybeSingle()
 
@@ -897,7 +911,33 @@ async function reassignCheerEnrollmentAction({
     }
   }
 
-  let stripeUpdated = false
+  try {
+    // A payment page opened earlier would bill the old team's prices.
+    await expireOpenCheckouts(enrollment.stripe_customer_id, "cheer", normalizedEnrollmentId)
+  } catch (error) {
+    console.error("Open checkouts could not be closed before a cheer reassignment", error)
+    return {
+      ok: false,
+      message: "The family's open payment page could not be closed, so nothing was changed. Refresh to check whether they just paid, then try again.",
+    }
+  }
+
+  // Move the enrollment first. The database can refuse the move, and that must
+  // happen before Stripe changes what the family pays.
+  const { error: moveError } = await supabase
+    .from("CheerEnrollments")
+    .update({ team_id: normalizedTeamId, schedule_id: null, selection_required: false })
+    .eq("enrollment_id", normalizedEnrollmentId)
+
+  if (moveError) {
+    return {
+      ok: false,
+      message: isDuplicateEnrollmentError(moveError)
+        ? `This athlete was on ${team.team_name ?? "that team"} before, and that closed enrollment is still on file, so this one cannot move there. Nothing was changed. Set the closed enrollment to Approved and cancel this one instead.`
+        : moveError.message,
+    }
+  }
+
   let updatedSubscriptions: Awaited<
     ReturnType<typeof updateStripeSubscriptionsForCheerReassignment>
   > = null
@@ -908,60 +948,45 @@ async function reassignCheerEnrollmentAction({
         enrollment,
         team,
       })
-    stripeUpdated = Boolean(updatedSubscriptions)
   } catch (error) {
-    return {
-      ok: false,
-      message:
-        error instanceof Error
-          ? error.message
-          : "Cheer Stripe subscriptions could not be updated.",
-    }
-  }
+    const message = getErrorMessage(error)
+    const { error: undoError } = await supabase
+      .from("CheerEnrollments")
+      .update({
+        team_id: enrollment.team_id,
+        schedule_id: enrollment.schedule_id ?? null,
+        selection_required: enrollment.selection_required ?? false,
+      })
+      .eq("enrollment_id", normalizedEnrollmentId)
 
-  const updatePayload: {
-    team_id: string
-    schedule_id: null
-    selection_required: boolean
-    stripe_customer_id?: string | null
-    tuition_subscription_id?: string
-    fee_subscription_id?: string
-    subscription_status?: string
-    current_period_start?: string | null
-    current_period_end?: string | null
-  } = {
-    team_id: normalizedTeamId,
-    schedule_id: null,
-    selection_required: false,
+    if (undoError) {
+      console.error("A cheer reassignment could not be undone after Stripe failed", { enrollmentId: normalizedEnrollmentId, undoError })
+      return {
+        ok: false,
+        message: `${message} The enrollment already moved to the new team and could not be moved back, so check its prices in Stripe.`,
+      }
+    }
+
+    return { ok: false, message }
   }
 
   if (updatedSubscriptions) {
     const { tuitionSubscription, feeSubscription } = updatedSubscriptions
     const period = getSubscriptionPeriod(tuitionSubscription)
-    updatePayload.stripe_customer_id =
-      getStripeCustomerId(tuitionSubscription.customer) ??
-      getStripeCustomerId(feeSubscription.customer)
-    updatePayload.tuition_subscription_id = tuitionSubscription.id
-    updatePayload.fee_subscription_id = feeSubscription.id
-    updatePayload.subscription_status = getCombinedSubscriptionStatus(
-      tuitionSubscription,
-      feeSubscription
-    )
-    updatePayload.current_period_start = period.currentPeriodStart
-    updatePayload.current_period_end = period.currentPeriodEnd
-  }
+    const { error: billingError } = await supabase
+      .from("CheerEnrollments")
+      .update({
+        subscription_status: getCombinedSubscriptionStatus(tuitionSubscription, feeSubscription),
+        current_period_start: period.currentPeriodStart,
+        current_period_end: period.currentPeriodEnd,
+      })
+      .eq("enrollment_id", normalizedEnrollmentId)
+      .eq("tuition_subscription_id", tuitionSubscription.id)
+      .eq("fee_subscription_id", feeSubscription.id)
 
-  const { error: updateError } = await supabase
-    .from("CheerEnrollments")
-    .update(updatePayload)
-    .eq("enrollment_id", normalizedEnrollmentId)
-
-  if (updateError) {
-    return {
-      ok: false,
-      message: stripeUpdated
-        ? `Stripe was updated, but the cheer enrollment could not be saved locally: ${updateError.message}`
-        : updateError.message,
+    // Stripe also sends this change to the webhook, which saves it again.
+    if (billingError) {
+      console.error("Billing details could not be saved after a cheer reassignment", { enrollmentId: normalizedEnrollmentId, billingError })
     }
   }
 
@@ -969,7 +994,7 @@ async function reassignCheerEnrollmentAction({
 
   return {
     ok: true,
-    message: stripeUpdated
+    message: updatedSubscriptions
       ? "Cheer enrollment reassigned and tuition and cheer fee Stripe subscriptions updated."
       : "Cheer enrollment reassigned.",
   }
@@ -1012,15 +1037,18 @@ async function updateCheerEnrollmentAdminStatusAction({
   // Tuition and the fee both end before the status is saved, so a closed
   // enrollment never keeps charging. If Stripe fails, staff can try again.
   const { billing } = contextResult.context
+  const billingRef = { kind: "cheer" as const, enrollmentId: normalizedEnrollmentId, billing }
+
+  if (normalizedStatus === "pending") {
+    const message = await checkReturnToPending(billingRef)
+    if (message) return { ok: false, message }
+  }
+
   const closing = isClosedEnrollment(normalizedStatus)
   let canceledSubscriptionIds: string[] = []
 
   if (closing) {
-    const result = await cancelEnrollmentBilling({
-      kind: "cheer",
-      enrollmentId: normalizedEnrollmentId,
-      billing,
-    })
+    const result = await cancelEnrollmentBilling(billingRef)
 
     if (!result.ok) return result
     canceledSubscriptionIds = result.canceledIds
@@ -1041,7 +1069,9 @@ async function updateCheerEnrollmentAdminStatusAction({
   if (error) {
     return {
       ok: false,
-      message: `${error.message}${describeCanceledBilling(canceledSubscriptionIds)}`,
+      message: isDuplicateEnrollmentError(error)
+        ? "This athlete already has another open enrollment for that team. Use that one, or cancel it first."
+        : `${error.message}${describeCanceledBilling(canceledSubscriptionIds)}`,
     }
   }
 
@@ -1055,18 +1085,22 @@ async function updateCheerEnrollmentAdminStatusAction({
   // The status is already saved, so a Stripe or database problem here is
   // reported instead of hiding that.
   let classesToPay = 0
+  let classBillingMessage = ""
   let billingWarning: string | undefined
   try {
     if (normalizedStatus === "approved") {
       await clearEndedCheerBilling(normalizedEnrollmentId)
-    } else if (normalizedStatus !== "active") {
+    } else if (normalizedStatus === "active") {
+      const classBilling = await coverClassesWithCheer(data.athlete_id)
+      classBillingMessage = classBilling.message
+      billingWarning = classBilling.warning
+    } else {
       // Ends the class waiver first: it must not depend on Stripe answering.
       if (data.athlete_id !== null && data.athlete_id !== undefined) {
         classesToPay = await endClassPaymentWaiver(data.athlete_id)
       }
-      if (closing) {
-        await expireOpenCheckouts(data.stripe_customer_id, "cheer", normalizedEnrollmentId)
-      }
+      // An old payment page must not start billing for it.
+      await expireOpenCheckouts(data.stripe_customer_id, "cheer", normalizedEnrollmentId)
     }
   } catch (billingError) {
     console.error("Cheer billing could not be updated after a status change", billingError)
@@ -1075,7 +1109,7 @@ async function updateCheerEnrollmentAdminStatusAction({
 
   revalidateEnrollmentPages()
 
-  const baseMessage = `Cheer enrollment ${normalizedStatus}.${describeCanceledBilling(canceledSubscriptionIds)}${
+  const baseMessage = `Cheer enrollment ${normalizedStatus}.${describeCanceledBilling(canceledSubscriptionIds)}${classBillingMessage}${
     classesToPay
       ? ` ${classesToPay === 1 ? "1 class enrollment is" : `${classesToPay} class enrollments are`} no longer covered by cheer and now ${classesToPay === 1 ? "needs" : "need"} payment.`
       : ""

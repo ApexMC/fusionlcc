@@ -8,7 +8,8 @@ import { CheerEnrollmentManagement } from "@/components/account/admin/cheer_enro
 import { EnrollmentManagement } from "@/components/account/admin/enrollment_management"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { isClassPaymentWaiverCheerEnrollment } from "@/lib/account/parent-enrollments"
+import { isEndedSubscription } from "@/lib/account/customer-billing-types"
+import { isClassPaymentWaiverCheerEnrollment, isCurrentParentEnrollment } from "@/lib/account/parent-enrollments"
 import type {
   AdminEnrollmentAthleteOption,
   CheerBillingRecord,
@@ -78,6 +79,20 @@ export function EnrollmentsWorkspace({
       ),
     [cheerEnrollments]
   )
+  const billedClassAthleteIds = React.useMemo(
+    () =>
+      new Set(
+        classEnrollments
+          .filter(
+            (enrollment) =>
+              isCurrentParentEnrollment(enrollment) &&
+              enrollment.stripeSubscriptionId &&
+              !isEndedSubscription(enrollment.subscriptionStatus ?? "")
+          )
+          .flatMap((enrollment) => (enrollment.athleteId ? [enrollment.athleteId] : []))
+      ),
+    [classEnrollments]
+  )
 
   function selectView(value: string) {
     const nextView: EnrollmentsView = value === "cheer" ? "cheer" : "class"
@@ -112,6 +127,7 @@ export function EnrollmentsWorkspace({
           enrollments={cheerEnrollments}
           athletes={athletes}
           teams={teams}
+          billedClassAthleteIds={billedClassAthleteIds}
           today={today}
           query={query}
           onQueryChange={setQuery}

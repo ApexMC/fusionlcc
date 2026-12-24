@@ -27,6 +27,7 @@ import {
   getAthleteParentId,
   getCreateDraft,
   getEnrollmentSchedules,
+  newEnrollmentStatusHints,
   statuses,
   type CreateEnrollmentDraft,
 } from "./helpers"
@@ -162,6 +163,11 @@ export function CreateEnrollmentDialog({
                   .map((option) => ({ value: option, label: option }))}
                 className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
               />
+              {newEnrollmentStatusHints[draft.status] ? (
+                <span className="text-xs text-muted-foreground">
+                  {newEnrollmentStatusHints[draft.status]}
+                </span>
+              ) : null}
             </label>
             {!canCreate ? (
               <p className="text-sm text-muted-foreground">

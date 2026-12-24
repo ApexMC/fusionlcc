@@ -32,35 +32,68 @@ function namesAnotherEnrollment({ metadata }: Stripe.Subscription, kind: "class"
   return Boolean(metadata.cheer_enrollment_id || metadata.enrollment_id) && !isForEnrollment(metadata, kind, enrollmentId)
 }
 
+type EnrollmentBillingRef = {
+  kind: "class" | "cheer"
+  enrollmentId: string
+  billing: EnrollmentBilling
+}
+
 /**
- * Ends everything Stripe can still charge for an enrollment staff are closing:
- * the saved subscriptions, plus any that name this enrollment but were never
- * saved, such as one half of a cheer pair. Call it before saving the status,
- * and leave the status alone when it fails, so a closed enrollment never keeps
- * charging. Safe to repeat.
+ * Everything Stripe can still charge for an enrollment: the saved
+ * subscriptions, plus any that name it but were never saved, such as one half
+ * of a cheer pair.
+ */
+async function getRunningBilling({ kind, enrollmentId, billing }: EnrollmentBillingRef) {
+  const running = new Map<string, Stripe.Subscription>()
+  const onCustomer = billing.customerId ? await getRunningSubscriptions([billing.customerId]) : []
+
+  for (const subscription of onCustomer) {
+    if (isForEnrollment(subscription.metadata, kind, enrollmentId)) running.set(subscription.id, subscription)
+  }
+
+  for (const subscriptionId of billing.subscriptionIds) {
+    if (running.has(subscriptionId)) continue
+    const subscription = await retrieveSubscription(subscriptionId)
+    if (subscription && !isEndedSubscription(subscription.status)) running.set(subscription.id, subscription)
+  }
+
+  return [...running.values()]
+}
+
+/** Whether Stripe can still charge for an enrollment. Throws when Stripe cannot be reached. */
+export async function hasRunningBilling(ref: EnrollmentBillingRef) {
+  return (await getRunningBilling(ref)).length > 0
+}
+
+/**
+ * Why an enrollment cannot go back to being a request, or null when it can. A
+ * family can withdraw a request, which would leave its billing running.
+ */
+export async function checkReturnToPending(ref: EnrollmentBillingRef): Promise<string | null> {
+  try {
+    return (await hasRunningBilling(ref))
+      ? "Stripe is still billing this enrollment, so it cannot go back to Pending. Set it to Canceled to end the billing first."
+      : null
+  } catch (error) {
+    console.error("[checkReturnToPending] Stripe could not be checked.", { kind: ref.kind, enrollmentId: ref.enrollmentId, error })
+    return "This enrollment's Stripe billing could not be checked, so nothing was changed. Please try again."
+  }
+}
+
+/**
+ * Ends everything Stripe can still charge for an enrollment staff are closing.
+ * Call it before saving the status, and leave the status alone when it fails,
+ * so a closed enrollment never keeps charging. Safe to repeat.
  */
 export async function cancelEnrollmentBilling({
   kind,
   enrollmentId,
   billing,
-}: {
-  kind: "class" | "cheer"
-  enrollmentId: string
-  billing: EnrollmentBilling
-}): Promise<CancelEnrollmentBillingResult> {
-  const running = new Map<string, Stripe.Subscription>()
+}: EnrollmentBillingRef): Promise<CancelEnrollmentBillingResult> {
+  let subscriptions: Stripe.Subscription[]
 
   try {
-    const onCustomer = billing.customerId ? await getRunningSubscriptions([billing.customerId]) : []
-    for (const subscription of onCustomer) {
-      if (isForEnrollment(subscription.metadata, kind, enrollmentId)) running.set(subscription.id, subscription)
-    }
-
-    for (const subscriptionId of billing.subscriptionIds) {
-      if (running.has(subscriptionId)) continue
-      const subscription = await retrieveSubscription(subscriptionId)
-      if (subscription && !isEndedSubscription(subscription.status)) running.set(subscription.id, subscription)
-    }
+    subscriptions = await getRunningBilling({ kind, enrollmentId, billing })
   } catch (error) {
     console.error("[cancelEnrollmentBilling] Stripe could not be checked.", { kind, enrollmentId, error })
     return {
@@ -70,7 +103,7 @@ export async function cancelEnrollmentBilling({
   }
 
   // Check every one before canceling any: this cannot be undone.
-  const mismatched = [...running.values()].find((subscription) => namesAnotherEnrollment(subscription, kind, enrollmentId))
+  const mismatched = subscriptions.find((subscription) => namesAnotherEnrollment(subscription, kind, enrollmentId))
   if (mismatched) {
     return {
       ok: false,
@@ -79,7 +112,6 @@ export async function cancelEnrollmentBilling({
   }
 
   // Try all of them, so one failure does not leave the other half charging.
-  const subscriptions = [...running.values()]
   const results = await Promise.allSettled(subscriptions.map((subscription) => cancelSubscriptionNow(subscription)))
   const failed = subscriptions.filter((_, index) => results[index].status === "rejected")
 

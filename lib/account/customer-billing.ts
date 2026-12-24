@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { getStripe } from "@/lib/stripe/server"
 import { getCardsOnFile } from "@/lib/account/stripe-cards"
 import { fetchAllRows } from "@/lib/account/pagination"
+import { saveScheduledEnd } from "@/lib/account/scheduled-end"
 import { isEndedSubscription } from "@/lib/account/customer-billing-types"
 import type { BillingBalance, BillingCreditPage, BillingInvoice, BillingInvoiceDetail, BillingInvoicePage, BillingSubscription, CustomerBillingData, NextPayment } from "@/lib/account/customer-billing-types"
 import { getDateKeyInTimeZone } from "@/lib/date_keys"
@@ -411,10 +412,15 @@ export async function changeBillingSubscription(context: BillingContext, subscri
     if (!isEndedSubscription(item.status) && !canManage(item, link)) throw new BillingError("A linked subscription cannot be changed here. Please contact us.")
   }
   // Preflight every member before making changes; retrying a partial failure is safe.
-  for (const item of group.filter(item => !isEndedSubscription(item.status))) {
-    if (item.cancel_at_period_end === (action === "cancel")) continue
-    await stripe.subscriptions.update(item.id, { cancel_at_period_end: action === "cancel", proration_behavior: "none" })
+  const updated: Stripe.Subscription[] = []
+  for (const item of group) {
+    updated.push(isEndedSubscription(item.status) || item.cancel_at_period_end === (action === "cancel") ? item :
+      await stripe.subscriptions.update(item.id, { cancel_at_period_end: action === "cancel", proration_behavior: "none" }))
   }
+  // Staff see the change right away. Stripe has it already and also sends it to
+  // the webhook, so a database problem must not look like a failed cancellation.
+  await saveScheduledEnd({ kind: link!.kind, enrollmentId: link!.enrollmentId, subscriptions: updated }).catch(error =>
+    console.error("A scheduled subscription change could not be saved", { subscriptionId, error }))
 }
 
 export async function createBillingSetupIntent(context: BillingContext, customerId: string) {

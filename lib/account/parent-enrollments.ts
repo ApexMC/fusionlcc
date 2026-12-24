@@ -1,3 +1,5 @@
+import { isEndedSubscription } from "@/lib/account/customer-billing-types"
+
 export type ParentEnrollmentPaymentRow = {
   status?: string | null
   payment_status?: string | null
@@ -72,6 +74,8 @@ export type ParentAthleteEnrollment = {
   paymentStatus: EnrollmentPaymentStatus
   subscriptionStatus: string | null
   currentPeriodEnd: string | null
+  /** Set when the subscription ends instead of renewing. */
+  subscriptionEndsAt?: string | null
 }
 
 export type ParentAthleteCheerEnrollment = {
@@ -84,6 +88,8 @@ export type ParentAthleteCheerEnrollment = {
   paymentStatus: EnrollmentPaymentStatus
   subscriptionStatus: string | null
   currentPeriodEnd: string | null
+  /** Set when both subscriptions end instead of renewing. */
+  subscriptionEndsAt?: string | null
 }
 
 export type ParentAthleteSummary = {
@@ -124,6 +130,20 @@ export function isClassPaymentWaiverCheerEnrollment(enrollment: ParentEnrollment
   )
 }
 
+/**
+ * Whether a class costs the family nothing because cheer covers it. Class
+ * billing only stops once the cheer enrollment is paid, so a class that Stripe
+ * still charges for is never shown as free.
+ */
+export function isClassPaymentWaived(
+  enrollment: Pick<ParentEnrollmentPaymentRow, "stripe_subscription_id" | "subscription_status">,
+  hasCheerEnrollment: boolean
+) {
+  const isBilled = Boolean(enrollment.stripe_subscription_id) &&
+    !isEndedSubscription(normalizeStatus(enrollment.subscription_status))
+  return hasCheerEnrollment && !isBilled
+}
+
 export function isCurrentParentEnrollment(enrollment: ParentEnrollmentPaymentRow) {
   return !["denied", "canceled", "cancelled"].includes(normalizeStatus(enrollment.status))
 }
@@ -136,7 +156,7 @@ export function getEnrollmentPaymentStatus(
   kind: "class" | "cheer",
   hasCheerEnrollment = false
 ): EnrollmentPaymentStatus {
-  if (kind === "class" && hasCheerEnrollment) {
+  if (kind === "class" && isClassPaymentWaived(enrollment, hasCheerEnrollment)) {
     return "payment_not_required"
   }
 

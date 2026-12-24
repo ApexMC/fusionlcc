@@ -6,12 +6,14 @@ import type Stripe from "stripe"
 
 import { logActivity, logAdminResult } from "@/lib/account/activity-log"
 import { getScheduleCapacity, setEnrollmentWaitlisted } from "@/lib/account/capacity"
-import { cancelEnrollmentBilling, describeCanceledBilling } from "@/lib/account/enrollment-cancellation"
-import { clearEndedClassBilling } from "@/lib/account/payments"
-import { expireOpenCheckouts, isClosedEnrollment } from "@/lib/account/subscription-state"
+import { cancelEnrollmentBilling, checkReturnToPending, describeCanceledBilling, hasRunningBilling } from "@/lib/account/enrollment-cancellation"
+import { isDuplicateEnrollmentError, saveNewEnrollment } from "@/lib/account/new-enrollment"
+import { clearEndedClassBilling, hasClassPaymentWaiver } from "@/lib/account/payments"
+import { expireOpenCheckouts, isClosedEnrollment, isSubscriptionRunning } from "@/lib/account/subscription-state"
 import { getAccountSession, getParentForUser, requireAdminSession, familyPermissionMessages, hasFamilyPermission } from "@/lib/account/auth"
 import { getMovedClassDiscounts } from "@/lib/account/class-discounts"
-import { CLASS_PAYMENT_WAIVER_CHEER_STATUSES, OPEN_ENROLLMENT_STATUSES } from "@/lib/account/parent-enrollments"
+import { isEndedSubscription } from "@/lib/account/customer-billing-types"
+import { OPEN_ENROLLMENT_STATUSES } from "@/lib/account/parent-enrollments"
 import { getParentEmailAddress, sendContactEmail } from "@/lib/contact/email"
 import { enrollmentDecisionMessage, enrollmentRequestMessage } from "@/lib/contact/messages"
 import { BLOCKED_ENROLLMENT_MESSAGE } from "@/lib/enrollments"
@@ -50,10 +52,10 @@ type ReassignmentEnrollmentRecord = {
   athlete_id?: string | number | null
   class_id?: string | number | null
   schedule_id?: string | number | null
+  selection_required?: boolean | null
   status?: string | null
   stripe_customer_id?: string | null
   stripe_subscription_id?: string | null
-  subscription_status?: string | null
 }
 
 type EnrollmentOwnerAthlete = {
@@ -260,16 +262,6 @@ async function getAvailableClassSchedule(scheduleId: string): Promise<
   }
 }
 
-function getStripeCustomerId(
-  value: string | { id: string } | null | undefined
-) {
-  if (!value) {
-    return null
-  }
-
-  return typeof value === "string" ? value : value.id
-}
-
 async function updateStripeSubscriptionForReassignment({
   enrollment,
   classRecord,
@@ -296,6 +288,13 @@ async function updateStripeSubscriptionForReassignment({
     enrollment.stripe_subscription_id,
     { expand: ["discounts", "items.data.discounts"] }
   )
+
+  // Stripe refuses price changes on an ended subscription, and there is nothing
+  // left to bill.
+  if (isEndedSubscription(subscription.status)) {
+    return null
+  }
+
   const subscriptionItems = subscription.items.data
 
   if (subscriptionItems.length !== 1) {
@@ -492,50 +491,47 @@ async function updateEnrollmentStatus(
   }
 
   const supabase = createAdminClient()
-  let nextStatus = status
+  const { athleteId, stripeCustomerId, stripeSubscriptionId } = contextResult.context
   let hasCheerEnrollment = false
 
-  if (
-    status === "approved" &&
-    contextResult.context.previousStatus === "pending" &&
-    contextResult.context.athleteId
-  ) {
-    const { data: cheerEnrollments, error: cheerEnrollmentError } =
-      await supabase
-        .from("CheerEnrollments")
-        .select("enrollment_id")
-        .eq("athlete_id", contextResult.context.athleteId)
-        .in("status", CLASS_PAYMENT_WAIVER_CHEER_STATUSES)
-        .limit(1)
-
-    if (cheerEnrollmentError) {
+  // Cheer covers class fees, so there is nothing to pay. A class that is still
+  // billed keeps its subscription until the cheer enrollment is paid.
+  if (athleteId && (status === "approved" || status === "active")) {
+    try {
+      hasCheerEnrollment =
+        (await hasClassPaymentWaiver(athleteId)) &&
+        !(await isSubscriptionRunning(stripeSubscriptionId))
+    } catch (waiverError) {
+      console.error("Cheer coverage could not be checked before a status change", waiverError)
       return {
         ok: false,
-        message: cheerEnrollmentError.message,
+        message: "This athlete's cheer and class billing could not be checked, so nothing was changed. Please try again.",
       }
     }
+  }
 
-    if (cheerEnrollments?.length) {
-      hasCheerEnrollment = true
-      nextStatus = "active"
-    }
+  const nextStatus = hasCheerEnrollment ? "active" : status
+  const billingRef = {
+    kind: "class" as const,
+    enrollmentId: normalizedEnrollmentId,
+    billing: {
+      customerId: stripeCustomerId,
+      subscriptionIds: stripeSubscriptionId ? [stripeSubscriptionId] : [],
+    },
+  }
+
+  if (nextStatus === "pending") {
+    const message = await checkReturnToPending(billingRef)
+    if (message) return { ok: false, message }
   }
 
   // Billing ends before the status is saved, so a closed enrollment never keeps
   // charging. If Stripe fails, nothing changes and staff can try again.
-  const { stripeCustomerId, stripeSubscriptionId } = contextResult.context
   const closing = isClosedEnrollment(nextStatus)
   let canceledSubscriptionIds: string[] = []
 
   if (closing) {
-    const billing = await cancelEnrollmentBilling({
-      kind: "class",
-      enrollmentId: normalizedEnrollmentId,
-      billing: {
-        customerId: stripeCustomerId,
-        subscriptionIds: stripeSubscriptionId ? [stripeSubscriptionId] : [],
-      },
-    })
+    const billing = await cancelEnrollmentBilling(billingRef)
 
     if (!billing.ok) return billing
     canceledSubscriptionIds = billing.canceledIds
@@ -545,7 +541,17 @@ async function updateEnrollmentStatus(
     .from("Enrollments")
     .update({
       status: nextStatus,
-      ...(hasCheerEnrollment ? { payment_status: "payment_not_required" } : {}),
+      // Forget an ended subscription too: the waiver only ends with the cheer
+      // enrollment when no subscription is saved.
+      ...(hasCheerEnrollment
+        ? {
+            payment_status: "payment_not_required",
+            stripe_subscription_id: null,
+            subscription_status: null,
+            current_period_start: null,
+            current_period_end: null,
+          }
+        : {}),
       // Stripe's own update can take a moment to arrive.
       ...(closing && stripeSubscriptionId ? { subscription_status: "canceled" } : {}),
     })
@@ -554,7 +560,9 @@ async function updateEnrollmentStatus(
   if (error) {
     return {
       ok: false,
-      message: `${error.message}${describeCanceledBilling(canceledSubscriptionIds)}`,
+      message: isDuplicateEnrollmentError(error)
+        ? "This athlete already has another open enrollment for that class. Use that one, or cancel it first."
+        : `${error.message}${describeCanceledBilling(canceledSubscriptionIds)}`,
     }
   }
 
@@ -564,7 +572,8 @@ async function updateEnrollmentStatus(
   try {
     if (nextStatus === "approved") {
       await clearEndedClassBilling(normalizedEnrollmentId)
-    } else if (closing) {
+    } else if (nextStatus !== "active") {
+      // An old payment page must not start billing for it.
       await expireOpenCheckouts(stripeCustomerId, "class", normalizedEnrollmentId)
     }
   } catch (billingError) {
@@ -749,7 +758,7 @@ async function createAdminEnrollmentAction({
     .from("Enrollments")
     .select("enrollment_id,status")
     .eq("athlete_id", normalizedAthleteId)
-    .eq("schedule_id", normalizedScheduleId)
+    .eq("class_id", normalizedClassId)
     .in("status", OPEN_ENROLLMENT_STATUSES)
     .limit(1)
     .maybeSingle()
@@ -764,37 +773,42 @@ async function createAdminEnrollmentAction({
   if (existingEnrollment) {
     return {
       ok: false,
-      message: `This athlete already has a ${existingEnrollment.status} enrollment for that class schedule.`,
+      message: `This athlete already has a ${existingEnrollment.status} enrollment for that class. Re-assign it to change the schedule.`,
     }
   }
 
-  const { data, error } = await supabase
-    .from("Enrollments")
-    .insert([
-      {
-        athlete_id: normalizedAthleteId,
-        class_id: normalizedClassId,
-        schedule_id: normalizedScheduleId,
-        parent_id: resolvedParentId,
-        status: normalizedStatus,
-      },
-    ])
-    .select("enrollment_id")
-    .single()
-
-  if (error) {
-    return {
-      ok: false,
-      message: error.message,
+  // The same rule as approving a request: cheer covers class fees.
+  let coveredByCheer = false
+  if (normalizedStatus === "approved" || normalizedStatus === "active") {
+    try {
+      coveredByCheer = await hasClassPaymentWaiver(normalizedAthleteId)
+    } catch (waiverError) {
+      return { ok: false, message: getErrorMessage(waiverError) }
     }
   }
+
+  const saved = await saveNewEnrollment({
+    kind: "class",
+    athleteId: normalizedAthleteId,
+    programId: normalizedClassId,
+    fields: {
+      schedule_id: normalizedScheduleId,
+      parent_id: resolvedParentId,
+      status: coveredByCheer ? "active" : normalizedStatus,
+      ...(coveredByCheer ? { payment_status: "payment_not_required" } : {}),
+    },
+  })
+
+  if (!saved.ok) return saved
 
   revalidatePath("/account")
 
   return {
     ok: true,
-    message: "Enrollment created.",
-    enrollmentId: String(data.enrollment_id),
+    message: coveredByCheer
+      ? "Enrollment created as active. Cheer covers this athlete's class fees, so there is nothing to pay."
+      : "Enrollment created.",
+    enrollmentId: saved.enrollmentId,
   }
 }
 
@@ -833,7 +847,7 @@ async function reassignEnrollmentAction({
   const { data: enrollmentData, error: enrollmentError } = await supabase
     .from("Enrollments")
     .select(
-      "enrollment_id,athlete_id,class_id,schedule_id,status,stripe_customer_id,stripe_subscription_id,subscription_status"
+      "enrollment_id,athlete_id,class_id,schedule_id,selection_required,status,stripe_customer_id,stripe_subscription_id"
     )
     .eq("enrollment_id", normalizedEnrollmentId)
     .maybeSingle()
@@ -889,7 +903,7 @@ async function reassignEnrollmentAction({
       .from("Enrollments")
       .select("enrollment_id,status")
       .eq("athlete_id", String(enrollment.athlete_id))
-      .eq("schedule_id", normalizedScheduleId)
+      .eq("class_id", normalizedClassId)
       .neq("enrollment_id", normalizedEnrollmentId)
       .in("status", OPEN_ENROLLMENT_STATUSES)
       .limit(1)
@@ -905,12 +919,42 @@ async function reassignEnrollmentAction({
     if (existingEnrollment) {
       return {
         ok: false,
-        message: `This athlete already has a ${existingEnrollment.status} enrollment for that class schedule.`,
+        message: `This athlete already has a ${existingEnrollment.status} enrollment for that class.`,
       }
     }
   }
 
-  let stripeUpdated = false
+  try {
+    // A payment page opened earlier would bill the old class's price.
+    await expireOpenCheckouts(enrollment.stripe_customer_id, "class", normalizedEnrollmentId)
+  } catch (error) {
+    console.error("Open checkouts could not be closed before a reassignment", error)
+    return {
+      ok: false,
+      message: "The family's open payment page could not be closed, so nothing was changed. Refresh to check whether they just paid, then try again.",
+    }
+  }
+
+  // Move the enrollment first. The database can refuse the move, and that must
+  // happen before Stripe changes what the family pays.
+  const { error: moveError } = await supabase
+    .from("Enrollments")
+    .update({
+      class_id: normalizedClassId,
+      schedule_id: normalizedScheduleId,
+      selection_required: false,
+    })
+    .eq("enrollment_id", normalizedEnrollmentId)
+
+  if (moveError) {
+    return {
+      ok: false,
+      message: isDuplicateEnrollmentError(moveError)
+        ? `This athlete was in ${classRecord.class_name ?? "that class"} before, and that closed enrollment is still on file, so this one cannot move there. Nothing was changed. Set the closed enrollment to Approved and cancel this one instead.`
+        : moveError.message,
+    }
+  }
+
   let updatedSubscription: Stripe.Subscription | null = null
 
   try {
@@ -919,54 +963,43 @@ async function reassignEnrollmentAction({
       classRecord,
       scheduleId: normalizedScheduleId,
     })
-    stripeUpdated = Boolean(updatedSubscription)
   } catch (error) {
-    return {
-      ok: false,
-      message:
-        error instanceof Error
-          ? error.message
-          : "Stripe subscription could not be updated.",
-    }
-  }
+    const message = error instanceof Error ? error.message : "Stripe subscription could not be updated."
+    const { error: undoError } = await supabase
+      .from("Enrollments")
+      .update({
+        class_id: enrollment.class_id,
+        schedule_id: enrollment.schedule_id ?? null,
+        selection_required: enrollment.selection_required ?? false,
+      })
+      .eq("enrollment_id", normalizedEnrollmentId)
 
-  const updatePayload: {
-    class_id: string
-    schedule_id: string
-    selection_required: boolean
-    stripe_customer_id?: string | null
-    stripe_subscription_id?: string
-    subscription_status?: string
-    current_period_start?: string | null
-    current_period_end?: string | null
-  } = {
-    class_id: normalizedClassId,
-    schedule_id: normalizedScheduleId,
-    selection_required: false,
+    if (undoError) {
+      console.error("A reassignment could not be undone after Stripe failed", { enrollmentId: normalizedEnrollmentId, undoError })
+      return {
+        ok: false,
+        message: `${message} The enrollment already moved to the new class and could not be moved back, so it still bills the old price. Re-assign it again.`,
+      }
+    }
+
+    return { ok: false, message }
   }
 
   if (updatedSubscription) {
     const period = getSubscriptionPeriod(updatedSubscription)
-    updatePayload.stripe_customer_id = getStripeCustomerId(
-      updatedSubscription.customer
-    )
-    updatePayload.stripe_subscription_id = updatedSubscription.id
-    updatePayload.subscription_status = updatedSubscription.status
-    updatePayload.current_period_start = period.currentPeriodStart
-    updatePayload.current_period_end = period.currentPeriodEnd
-  }
+    const { error: billingError } = await supabase
+      .from("Enrollments")
+      .update({
+        subscription_status: updatedSubscription.status,
+        current_period_start: period.currentPeriodStart,
+        current_period_end: period.currentPeriodEnd,
+      })
+      .eq("enrollment_id", normalizedEnrollmentId)
+      .eq("stripe_subscription_id", updatedSubscription.id)
 
-  const { error: updateError } = await supabase
-    .from("Enrollments")
-    .update(updatePayload)
-    .eq("enrollment_id", normalizedEnrollmentId)
-
-  if (updateError) {
-    return {
-      ok: false,
-      message: stripeUpdated
-        ? `Stripe was updated, but the enrollment could not be saved locally: ${updateError.message}`
-        : updateError.message,
+    // Stripe also sends this change to the webhook, which saves it again.
+    if (billingError) {
+      console.error("Billing details could not be saved after a reassignment", { enrollmentId: normalizedEnrollmentId, billingError })
     }
   }
 
@@ -974,7 +1007,7 @@ async function reassignEnrollmentAction({
 
   return {
     ok: true,
-    message: stripeUpdated
+    message: updatedSubscription
       ? "Enrollment reassigned and Stripe subscription updated."
       : "Enrollment reassigned.",
   }
@@ -1245,37 +1278,31 @@ export async function requestEnrollment({
     }
   }
 
-  const { data, error } = await supabase
-    .from("Enrollments")
-    .insert([
-      {
-        athlete_id: athleteId,
-        class_id: normalizedClassId,
-        parent_id: athlete.parent_id ?? null,
-        schedule_id: normalizedScheduleId,
-        status: "pending",
-      },
-    ])
-    .select("enrollment_id")
-    .single()
+  const saved = await saveNewEnrollment({
+    kind: "class",
+    athleteId,
+    programId: normalizedClassId,
+    fields: {
+      parent_id: athlete.parent_id ?? null,
+      schedule_id: normalizedScheduleId,
+      status: "pending",
+    },
+  })
 
-  if (error) {
-    return {
-      ok: false,
-      message: error.message,
-    }
-  }
+  if (!saved.ok) return saved
 
   // Send the staff email after responding so the family is not kept waiting
   // on the mail server. Failures are only logged either way.
-  const enrollmentId = String(data.enrollment_id)
+  const { enrollmentId } = saved
   const familyUserId = session.primaryUserId ?? session.userId
 
   // A request for a full class still goes to staff, flagged as waitlisted.
   let waitlisted = false
   try {
     const capacity = await getScheduleCapacity(normalizedScheduleId)
-    waitlisted = capacity.full && (await setEnrollmentWaitlisted(enrollmentId, true))
+    // Also clears a flag left on an enrollment that was closed and reopened.
+    const flagged = await setEnrollmentWaitlisted(enrollmentId, capacity.full)
+    waitlisted = capacity.full && flagged
   } catch (capacityError) {
     console.error("Class capacity could not be checked", capacityError)
   }
@@ -1312,7 +1339,7 @@ export async function cancelEnrollmentRequest(
   const { data, error } = await supabase
     .from("Enrollments")
     .select(
-      "enrollment_id,status,Athletes(athlete_id,user_id,parent_id,Parents(parent_id,user_id))"
+      "enrollment_id,status,stripe_customer_id,stripe_subscription_id,Athletes(athlete_id,user_id,parent_id,Parents(parent_id,user_id))"
     )
     .eq("enrollment_id", enrollmentId)
     .maybeSingle()
@@ -1347,11 +1374,49 @@ export async function cancelEnrollmentRequest(
     }
   }
 
-  // Re-check the status in the delete itself so a request an admin approves
+  try {
+    const stillBilled = await hasRunningBilling({
+      kind: "class",
+      enrollmentId: String(data.enrollment_id),
+      billing: {
+        customerId: data.stripe_customer_id ?? null,
+        subscriptionIds: data.stripe_subscription_id ? [data.stripe_subscription_id] : [],
+      },
+    })
+
+    if (stillBilled) {
+      return {
+        ok: false,
+        message: "This class still has a subscription. Cancel it under Subscriptions & Payments, or contact our staff.",
+      }
+    }
+  } catch (billingError) {
+    console.error("Billing could not be checked before canceling a request", billingError)
+    return { ok: false, message: "Billing for this class could not be checked. Please try again." }
+  }
+
+  const { count: attendanceCount, error: attendanceError } = await supabase
+    .from("ClassSessionAttendance")
+    .select("attendance_id", { count: "exact", head: true })
+    .eq("enrollment_id", enrollmentId)
+
+  if (attendanceError) {
+    return {
+      ok: false,
+      message: attendanceError.message,
+    }
+  }
+
+  // Deleting an enrollment also deletes its attendance, so one the athlete
+  // attended or paid for before is closed instead.
+  const hasHistory = Boolean(data.stripe_customer_id || attendanceCount)
+  const enrollments = supabase.from("Enrollments")
+
+  // Re-check the status in the change itself so a request an admin approves
   // or denies after the read above is never removed.
-  const { data: deletedRows, error: updateError } = await supabase
-    .from("Enrollments")
-    .delete()
+  const { data: removedRows, error: updateError } = await (hasHistory
+    ? enrollments.update({ status: "canceled" })
+    : enrollments.delete())
     .eq("enrollment_id", enrollmentId)
     .eq("status", "pending")
     .select("enrollment_id")
@@ -1363,7 +1428,7 @@ export async function cancelEnrollmentRequest(
     }
   }
 
-  if (!deletedRows?.length) {
+  if (!removedRows?.length) {
     revalidatePath("/account", "layout")
 
     return {

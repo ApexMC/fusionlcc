@@ -315,6 +315,9 @@ export async function POST(request: Request) {
           event.type
         )
         break
+      // Credit or a payment recorded by hand settles an invoice with only
+      // "invoice.paid". A card payment sends both, which is safe to repeat.
+      case "invoice.paid":
       case "invoice.payment_succeeded":
       case "invoice.payment_failed":
         await handleInvoiceEvent(

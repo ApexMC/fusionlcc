@@ -11,7 +11,7 @@ import {
 import { CheerContractDialog } from "@/components/account/cheer_contract_dialog"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useToast } from "@/components/ui/toast"
-import { isClassPaymentWaiverCheerEnrollment } from "@/lib/account/parent-enrollments"
+import { isClassPaymentWaived, isClassPaymentWaiverCheerEnrollment } from "@/lib/account/parent-enrollments"
 import type {
   CheerEnrollmentDisplayRecord,
   ClassOption,
@@ -189,7 +189,7 @@ export function ParentEnrollments({
       ) : null}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] gap-4">
         {athletes.map((athlete) => {
-          const classPaymentWaived = athlete.cheerEnrollments.some(isClassPaymentWaiverCheerEnrollment)
+          const hasCheerEnrollment = athlete.cheerEnrollments.some(isClassPaymentWaiverCheerEnrollment)
 
           return (
             <Card key={athlete.athleteId} className="bg-white dark:bg-black">
@@ -216,9 +216,12 @@ export function ParentEnrollments({
                           <ClassEnrollmentItem
                             key={enrollment.enrollmentId}
                             enrollment={enrollment}
-                            classPaymentWaived={classPaymentWaived}
+                            classPaymentWaived={isClassPaymentWaived({
+                              stripe_subscription_id: enrollment.stripeSubscriptionId,
+                              subscription_status: enrollment.subscriptionStatus,
+                            }, hasCheerEnrollment)}
                             canStartSubscription={
-                              !classPaymentWaived &&
+                              !hasCheerEnrollment &&
                               enrollment.status === "approved" &&
                               !isActiveSubscription(enrollment)
                             }

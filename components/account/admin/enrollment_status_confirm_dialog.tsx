@@ -20,6 +20,8 @@ export type EnrollmentStatusChangeRequest = {
   notifiesParent: boolean
   /** The enrollment has Stripe billing saved, which this change ends. */
   hasSubscription: boolean
+  /** Cheer covers class fees, so this change ends the athlete's class billing. */
+  cancelsClassBilling: boolean
 }
 
 const confirmedStatuses = new Set(["denied", "canceled"])
@@ -44,6 +46,7 @@ export function EnrollmentStatusConfirmDialog({
   onConfirm: (request: EnrollmentStatusChangeRequest) => void
 }) {
   const denying = request?.nextStatus === "denied"
+  const activating = request?.nextStatus === "active"
   const returnFocus = useReturnFocus()
 
   return (
@@ -58,7 +61,7 @@ export function EnrollmentStatusConfirmDialog({
       <DialogContent showCloseButton={!busy} {...returnFocus}>
         <DialogHeader>
           <DialogTitle>
-            {denying ? "Deny enrollment?" : "Cancel enrollment?"}
+            {activating ? "Make enrollment active?" : denying ? "Deny enrollment?" : "Cancel enrollment?"}
           </DialogTitle>
           <DialogDescription>
             {request
@@ -69,7 +72,17 @@ export function EnrollmentStatusConfirmDialog({
         {request?.notifiesParent ? (
           <p className="text-sm">The parent will be emailed about this decision.</p>
         ) : null}
-        {request?.hasSubscription ? (
+        {request?.cancelsClassBilling ? (
+          <p
+            role="note"
+            className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200"
+          >
+            Cheer covers class fees, so this also cancels {request.athleteName}&apos;s
+            class subscription in Stripe right away. Class billing cannot be
+            restarted without a new checkout, and past payments are not refunded.
+          </p>
+        ) : null}
+        {request?.hasSubscription && !activating ? (
           <p
             role="note"
             className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200"
@@ -87,11 +100,11 @@ export function EnrollmentStatusConfirmDialog({
           </Button>
           <Button
             type="button"
-            variant="destructive"
+            variant={activating ? "default" : "destructive"}
             disabled={busy || !request}
             onClick={() => request && onConfirm(request)}
           >
-            {busy ? "Saving" : denying ? "Deny enrollment" : "Cancel enrollment"}
+            {busy ? "Saving" : activating ? "Make active" : denying ? "Deny enrollment" : "Cancel enrollment"}
           </Button>
         </DialogFooter>
       </DialogContent>

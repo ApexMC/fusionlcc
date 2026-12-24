@@ -9,6 +9,7 @@ import { CheerBillingManager } from "@/components/account/admin/cheer_billing_ma
 import { ClassBillingManager } from "@/components/account/admin/class_billing_manager"
 import { getAdminBillingData } from "@/lib/account/data"
 import { requireAdminOwnerAccountSession } from "@/app/account/_lib/route-guards"
+import { OutdatedEnrollmentsSection, OutdatedEnrollmentsSkeleton } from "./outdated_enrollments_section"
 import { UnlinkedSubscriptionsSection, UnlinkedSubscriptionsSkeleton } from "./unlinked_subscriptions_section"
 
 export default async function AdminBillingPage() {
@@ -24,7 +25,10 @@ export default async function AdminBillingPage() {
         icon={CreditCard}
         backLabel="Dashboard"
       />
-      {/* Stripe is slower than the database; stream this list in. */}
+      {/* Stripe is slower than the database; stream these lists in. */}
+      <Suspense fallback={<OutdatedEnrollmentsSkeleton />}>
+        <OutdatedEnrollmentsSection />
+      </Suspense>
       <Suspense fallback={<UnlinkedSubscriptionsSkeleton />}>
         <UnlinkedSubscriptionsSection />
       </Suspense>

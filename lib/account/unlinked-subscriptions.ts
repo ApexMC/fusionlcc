@@ -1,5 +1,6 @@
 import "server-only"
 
+import { cache } from "react"
 import type Stripe from "stripe"
 
 import { getCombinedSubscriptionStatus } from "@/lib/account/cheer-payments"
@@ -181,6 +182,18 @@ async function getOpenEnrollments(teams: CheerTeamRecord[]) {
 }
 
 /**
+ * Every subscription Stripe can still charge, with its customer. Memoized per
+ * request so the sections of the billing page share one read.
+ */
+export const listRunningSubscriptions = cache(async () => {
+  const running: Stripe.Subscription[] = []
+  for await (const subscription of getStripe().subscriptions.list({ limit: 100, expand: ["data.customer"] })) {
+    if (!isEndedSubscription(subscription.status)) running.push(subscription)
+  }
+  return running
+})
+
+/**
  * Subscriptions Stripe can still charge that no enrollment uses. Staff create
  * these in the Stripe Dashboard, and the family cannot see them until they are
  * linked. Others outlive a canceled enrollment and should be canceled too. Not
@@ -189,11 +202,7 @@ async function getOpenEnrollments(teams: CheerTeamRecord[]) {
 export async function getUnlinkedSubscriptions(): Promise<UnlinkedSubscriptionsData> {
   // Read Stripe before the database: a checkout that finishes in between is
   // then already saved, instead of looking unlinked.
-  const running: Stripe.Subscription[] = []
-  for await (const subscription of getStripe().subscriptions.list({ limit: 100, expand: ["data.customer"] })) {
-    if (!isEndedSubscription(subscription.status)) running.push(subscription)
-  }
-
+  const running = await listRunningSubscriptions()
   const linkedIds = await getLinkedSubscriptionIds()
   const unlinked = running.filter((subscription) => !linkedIds.has(subscription.id))
   if (!unlinked.length) return { subscriptions: [], enrollments: [] }
@@ -370,7 +379,7 @@ async function saveCheerLink(
 }
 
 /** Null when Stripe has no such subscription. */
-async function retrieveSubscription(subscriptionId: string, params?: Stripe.SubscriptionRetrieveParams) {
+export async function retrieveSubscription(subscriptionId: string, params?: Stripe.SubscriptionRetrieveParams) {
   try {
     return await getStripe().subscriptions.retrieve(subscriptionId, params)
   } catch (error) {

@@ -1,4 +1,4 @@
-import { ENROLLED_STATUSES, isClassPaymentWaiverCheerEnrollment } from "@/lib/account/parent-enrollments"
+import { ENROLLED_STATUSES, isClassPaymentWaived, isClassPaymentWaiverCheerEnrollment } from "@/lib/account/parent-enrollments"
 import type {
   AdminDashboardData,
   AdminDashboardMetrics,
@@ -56,8 +56,10 @@ export function buildSubscriptionAuditRecords(
   return [
     ...data.allEnrollments.map((enrollment) => {
       const ids = [enrollment.stripeSubscriptionId]
-      const paymentStatus = enrollment.athleteId &&
-        cheerAthleteIds.has(enrollment.athleteId) &&
+      const paymentStatus = isClassPaymentWaived({
+        stripe_subscription_id: enrollment.stripeSubscriptionId,
+        subscription_status: enrollment.subscriptionStatus,
+      }, Boolean(enrollment.athleteId && cheerAthleteIds.has(enrollment.athleteId))) &&
         !endedEnrollmentStatuses.has(enrollment.status?.trim().toLowerCase() ?? "")
         ? "payment_not_required"
         : enrollment.paymentStatus

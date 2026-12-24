@@ -28,11 +28,14 @@ export function useEnrollmentStatus({
   update,
   updatedTitle,
   notifiesParentOnDenial,
+  endsClassBilling,
 }: {
   update: (input: { enrollmentId: string; status: string }) => Promise<StatusUpdateResult>
   updatedTitle: string
   /** Denying a pending request emails the family. */
   notifiesParentOnDenial: boolean
+  /** Making this enrollment active cancels the athlete's class subscriptions. */
+  endsClassBilling?: (row: EnrollmentRow) => boolean
 }) {
   const [overrides, setOverrides] = React.useState<Record<string, string>>({})
   const [busyId, setBusyId] = React.useState<string | null>(null)
@@ -87,7 +90,9 @@ export function useEnrollmentStatus({
   function changeStatus(row: EnrollmentRow, nextStatus: string) {
     if (nextStatus === row.status) return
 
-    if (!requiresStatusChangeConfirmation(nextStatus)) {
+    const cancelsClassBilling = nextStatus === "active" && Boolean(endsClassBilling?.(row))
+
+    if (!requiresStatusChangeConfirmation(nextStatus) && !cancelsClassBilling) {
       void save(row.enrollmentId, nextStatus)
       return
     }
@@ -100,6 +105,7 @@ export function useEnrollmentStatus({
       notifiesParent:
         notifiesParentOnDenial && row.status === "pending" && nextStatus === "denied",
       hasSubscription: row.hasSubscription,
+      cancelsClassBilling,
     })
   }
 

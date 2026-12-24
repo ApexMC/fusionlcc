@@ -4,6 +4,7 @@ import Stripe from "stripe"
 
 import { getAccountSession, getParentForUser } from "@/lib/account/auth"
 import { isEndedSubscription, isOverdueSubscription } from "@/lib/account/customer-billing-types"
+import { getScheduledEnd, saveScheduledEnd } from "@/lib/account/scheduled-end"
 import {
   expireOpenCheckouts,
   isClosedEnrollment,
@@ -30,10 +31,6 @@ import {
 
 type CheerSubscriptionRole = "tuition" | "fee"
 
-type CheerEnrollmentBillingRow = CheerEnrollmentRecord & {
-  payment_status?: string | null
-}
-
 type ParentCheerEnrollmentPaymentContext = {
   userId: string
   enrollment: CheerEnrollmentRecord
@@ -53,6 +50,27 @@ function getStripeId(value: string | { id: string } | null | undefined) {
   }
 
   return typeof value === "string" ? value : value.id
+}
+
+/**
+ * Canceling cheer ends tuition and the fee on their own billing days, up to
+ * two weeks apart. Until the last one does, the family has done nothing wrong,
+ * so the enrollment is not overdue. Null unless exactly one half has ended and
+ * the other is paid and set to end too.
+ */
+function getEndingPairStatus(
+  tuitionSubscription: Stripe.Subscription,
+  feeSubscription: Stripe.Subscription
+) {
+  const running = [tuitionSubscription, feeSubscription].filter(
+    (subscription) => !isEndedSubscription(subscription.status)
+  )
+
+  return running.length === 1 &&
+    activeSubscriptionStatuses.has(running[0].status) &&
+    getScheduledEnd(running[0])
+    ? running[0].status
+    : null
 }
 
 export function getCombinedSubscriptionStatus(
@@ -76,6 +94,12 @@ export function getCombinedSubscriptionStatus(
     return problemStatus
   }
 
+  const endingPairStatus = getEndingPairStatus(tuitionSubscription, feeSubscription)
+
+  if (endingPairStatus) {
+    return endingPairStatus
+  }
+
   // With only one ended, the other still charges, so the pair has not ended.
   return statuses.every(isEndedSubscription) ? statuses[0] : "inactive"
 }
@@ -94,8 +118,9 @@ function getEnrollmentLifecycleStatus(
   }
 
   if (
-    activeSubscriptionStatuses.has(tuitionSubscription.status) &&
-    activeSubscriptionStatuses.has(feeSubscription.status)
+    (activeSubscriptionStatuses.has(tuitionSubscription.status) &&
+      activeSubscriptionStatuses.has(feeSubscription.status)) ||
+    getEndingPairStatus(tuitionSubscription, feeSubscription)
   ) {
     return "active"
   }
@@ -364,7 +389,7 @@ async function persistCheerSubscriptions({
   )
   const { data: current, error: currentError } = await supabase
     .from("CheerEnrollments")
-    .select("status")
+    .select("status,payment_status")
     .eq("enrollment_id", enrollmentId)
     .maybeSingle()
 
@@ -377,6 +402,11 @@ async function persistCheerSubscriptions({
     combinedStatus === "past_due" || combinedStatus === "unpaid"
       ? "payment_failed"
       : normalizeEnrollmentPaymentStatus(paymentStatus)
+  // Both are paid up again, even if no payment event said so (credit, a voided
+  // invoice, or a payment recorded by hand). The old failure is over.
+  const settledFailure =
+    current?.payment_status === "payment_failed" &&
+    ["active", "trialing"].includes(combinedStatus)
   const update = {
     stripe_customer_id:
       customerId ??
@@ -396,7 +426,8 @@ async function persistCheerSubscriptions({
           feeSubscription,
           eventType
         ),
-    ...(normalizedPaymentStatus
+    // Subscription-only events contain no new payment result.
+    ...(normalizedPaymentStatus || settledFailure
       ? { payment_status: normalizedPaymentStatus }
       : {}),
   }
@@ -422,6 +453,12 @@ async function persistCheerSubscriptions({
       }.`
     )
   }
+
+  await saveScheduledEnd({
+    kind: "cheer",
+    enrollmentId,
+    subscriptions: [tuitionSubscription, feeSubscription],
+  })
 
   if (isClosedEnrollment(update.status) && eventType === "checkout.session.completed") {
     console.error("[persistCheerSubscriptions] A family subscribed to a closed cheer enrollment. Cancel the subscriptions or reopen the enrollment.", {
@@ -898,9 +935,7 @@ export async function updateCheerEnrollmentFromSubscription({
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from("CheerEnrollments")
-    .select(
-      "enrollment_id,tuition_subscription_id,fee_subscription_id,payment_status"
-    )
+    .select("enrollment_id,tuition_subscription_id,fee_subscription_id")
     .eq("enrollment_id", enrollmentId)
     .maybeSingle()
 
@@ -908,10 +943,16 @@ export async function updateCheerEnrollmentFromSubscription({
     throw new Error(error.message)
   }
 
-  const enrollment = data as CheerEnrollmentBillingRow | null
+  const enrollment = data as CheerEnrollmentRecord | null
 
   if (!enrollment) {
-    throw new Error(`Cheer enrollment ${enrollmentId} was not found.`)
+    // Failing here would only make Stripe resend an event nothing can use.
+    console.error("[updateCheerEnrollmentFromSubscription] A subscription names an enrollment that no longer exists. If it is still running, cancel it on the admin Billing page.", {
+      enrollmentId,
+      subscriptionId: subscription.id,
+      status: subscription.status,
+    })
+    return
   }
 
   const role =
@@ -993,6 +1034,6 @@ export async function updateCheerEnrollmentFromSubscription({
     customerId,
     tuitionSubscription,
     feeSubscription,
-    paymentStatus: paymentStatus ?? enrollment.payment_status ?? null,
+    paymentStatus,
   })
 }

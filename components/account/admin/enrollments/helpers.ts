@@ -99,8 +99,15 @@ export function getCreateDraft(
     athleteId: athletes[0]?.athleteId ?? "",
     parentId: athletes[0]?.parentId ?? "",
     scheduleId: schedules[0]?.scheduleId ?? "",
-    status: "active",
+    status: "approved",
   }
+}
+
+/** What a new enrollment's status means for payment. */
+export const newEnrollmentStatusHints: Record<string, string> = {
+  pending: "Waits in the review queue. The family cannot pay yet.",
+  approved: "The family is asked to pay from their account.",
+  active: "Skips payment. The family is never asked to pay.",
 }
 
 export function getAthleteParentId(

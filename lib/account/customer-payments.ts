@@ -63,6 +63,7 @@ export type CustomerEnrollment = {
   paymentStatus: EnrollmentPaymentStatus
   subscriptionStatus: string | null
   currentPeriodEnd: string | null
+  subscriptionEndsAt?: string | null
 }
 
 export function getAthleteName(firstName: string | null | undefined, lastName: string | null | undefined) {
@@ -91,6 +92,7 @@ export function getCustomerEnrollments(athletes: ParentAthleteSummary[] | undefi
         paymentStatus: enrollment.paymentStatus,
         subscriptionStatus: enrollment.subscriptionStatus,
         currentPeriodEnd: enrollment.currentPeriodEnd,
+        subscriptionEndsAt: enrollment.subscriptionEndsAt,
       })),
       ...athlete.cheerEnrollments.map((enrollment) => ({
         ...shared,
@@ -104,6 +106,7 @@ export function getCustomerEnrollments(athletes: ParentAthleteSummary[] | undefi
         paymentStatus: enrollment.paymentStatus,
         subscriptionStatus: enrollment.subscriptionStatus,
         currentPeriodEnd: enrollment.currentPeriodEnd,
+        subscriptionEndsAt: enrollment.subscriptionEndsAt,
       })),
     ]
   })
@@ -175,8 +178,10 @@ function formatBillingDate(value: string | null) {
 }
 
 /** Stripe advances the period on a failed renewal, so only settled enrollments get a date. */
-export function getBillingDateText(enrollment: Pick<CustomerEnrollment, "paymentStatus" | "subscriptionStatus" | "currentPeriodEnd">) {
+export function getBillingDateText(enrollment: Pick<CustomerEnrollment, "paymentStatus" | "subscriptionStatus" | "currentPeriodEnd" | "subscriptionEndsAt">) {
   if (enrollment.paymentStatus !== "paid") return null
+  const endDate = formatBillingDate(enrollment.subscriptionEndsAt ?? null)
+  if (endDate) return `Ends ${endDate}`
   const date = formatBillingDate(enrollment.currentPeriodEnd)
   if (!date) return null
   return enrollment.subscriptionStatus === "trialing" ? `First charge ${date}` : `Paid through ${date}`

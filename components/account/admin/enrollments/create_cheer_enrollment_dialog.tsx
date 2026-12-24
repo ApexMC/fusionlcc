@@ -23,7 +23,7 @@ import type {
   CheerBillingRecord,
 } from "@/lib/account/types"
 
-import { statuses } from "./helpers"
+import { newEnrollmentStatusHints, statuses } from "./helpers"
 
 export function CreateCheerEnrollmentDialog({
   athletes,
@@ -37,7 +37,7 @@ export function CreateCheerEnrollmentDialog({
   const [error, setError] = React.useState<string | null>(null)
   const [athleteId, setAthleteId] = React.useState(athletes[0]?.athleteId ?? "")
   const [teamId, setTeamId] = React.useState(teams[0]?.teamId ?? "")
-  const [status, setStatus] = React.useState("active")
+  const [status, setStatus] = React.useState("approved")
   const router = useRouter()
   const { toast } = useToast()
   const canCreate = Boolean(athletes.length && teams.length)
@@ -138,6 +138,14 @@ export function CreateCheerEnrollmentDialog({
                   .map((option) => ({ value: option, label: option }))}
                 className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
               />
+              {newEnrollmentStatusHints[status] ? (
+                <span className="text-xs text-muted-foreground">
+                  {newEnrollmentStatusHints[status]}
+                  {status === "active"
+                    ? " Any class subscription this athlete has is canceled, because cheer covers class fees."
+                    : null}
+                </span>
+              ) : null}
             </label>
             {!canCreate ? (
               <p className="text-sm text-muted-foreground">

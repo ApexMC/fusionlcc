@@ -142,6 +142,8 @@ export type EnrollmentDisplayRecord = {
   paymentStatus: string | null
   currentPeriodStart: string | null
   currentPeriodEnd: string | null
+  /** Set when the subscription ends instead of renewing. */
+  subscriptionEndsAt?: string | null
   /** Set when a pending request was added to a full class's waitlist. */
   waitlistedAt?: string | null
 }
@@ -170,6 +172,8 @@ export type CheerEnrollmentDisplayRecord = {
   paymentStatus: string | null
   currentPeriodStart: string | null
   currentPeriodEnd: string | null
+  /** Set when both subscriptions end instead of renewing. */
+  subscriptionEndsAt?: string | null
 }
 
 type EnrollmentMetric = {

@@ -4,7 +4,7 @@ import { getDateKey, shiftDateKey } from "@/lib/date_keys"
 import { formatSessionTimeLabel, getCalendarDateRange, personalCalendarDaysAhead, type CalendarSession, type CalendarSessionAthlete } from "@/lib/calendar"
 import { applyWaitlist, fetchWaitlistedEnrollments } from "@/lib/account/waitlist"
 import { absenceKey, fetchFamilyAbsenceReports, type AbsenceReport } from "@/lib/account/absences"
-import { isClassPaymentWaiverCheerEnrollment } from "@/lib/account/parent-enrollments"
+import { isClassPaymentWaived, isClassPaymentWaiverCheerEnrollment } from "@/lib/account/parent-enrollments"
 import type { CoachDashboardData } from "@/lib/account/types"
 import { getClassSessionReviewData } from "@/lib/account/data/admin"
 import { buildCheerBillingRows, buildCheerScheduleRows, buildCheerSessionRows, buildCheerTeamNameById, buildClassBillingRows, buildClassNameById, buildClassOptions, buildClassScheduleRows, buildClassSessionRows, buildScheduleSeasonRows, filterActiveSeasonScheduleRows } from "@/lib/account/data/builders"
@@ -153,7 +153,7 @@ export async function fetchParentEnrollmentData(userId: string) {
       const athleteCheerEnrollments = cheerEnrollments.filter(
         (enrollment) => enrollment.athleteId === athleteId
       )
-      const classPaymentWaived = athleteCheerEnrollments.some(
+      const hasCheerEnrollment = athleteCheerEnrollments.some(
         isClassPaymentWaiverCheerEnrollment
       )
 
@@ -162,7 +162,10 @@ export async function fetchParentEnrollmentData(userId: string) {
         athleteName: athleteName || "Unnamed athlete",
         enrollments: enrollments
           .filter((enrollment) => enrollment.athleteId === athleteId)
-          .map((enrollment) => classPaymentWaived
+          .map((enrollment) => isClassPaymentWaived({
+            stripe_subscription_id: enrollment.stripeSubscriptionId,
+            subscription_status: enrollment.subscriptionStatus,
+          }, hasCheerEnrollment)
             ? { ...enrollment, paymentStatus: "payment_not_required" }
             : enrollment),
         cheerEnrollments: athleteCheerEnrollments,

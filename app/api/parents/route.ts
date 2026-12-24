@@ -23,6 +23,7 @@ import {
   type CustomerPaymentFilter,
 } from "@/lib/account/customer-payments"
 import { enrollmentPaymentStatusDetails, getParentPaymentStatus } from "@/lib/account/parent-enrollments"
+import { fetchScheduledEnds } from "@/lib/account/scheduled-end"
 import { formatLocalTime } from "@/lib/local_time"
 import { formatDay } from "@/lib/scheduling"
 import { createAdminClient } from "@/lib/supabase/admin"
@@ -199,7 +200,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const [parents, athletes, enrollmentRows, cheerRows, classes, teams, cheerSchedules, familyLinks] = await Promise.all([
+    const [parents, athletes, enrollmentRows, cheerRows, classes, teams, cheerSchedules, familyLinks, classEnds, cheerEnds] = await Promise.all([
       readRows<ParentRow>("Parents", "parent_id", parentColumns),
       readRows<AthleteRow>("Athletes", "athlete_id", "athlete_id,parent_id,user_id,first_name,last_name,dob,shirt_size", "athlete_id,parent_id,first_name,last_name,dob,shirt_size"),
       readRows<EnrollmentRow>("Enrollments", "enrollment_id", `${classEnrollmentColumns},ClassSchedules(schedule_id,class_id,day_of_week,start_time,end_time,Classes(class_id,class_name,type))`, classEnrollmentFallbackColumns, inactiveStatuses),
@@ -212,6 +213,8 @@ export async function GET(request: NextRequest) {
         console.error("Authorized accounts could not be loaded for the customer list", error)
         return []
       }),
+      fetchScheduledEnds("class"),
+      fetchScheduledEnds("cheer"),
     ])
 
     const enrollmentsByAthlete = groupByAthlete(enrollmentRows.filter(isCurrentParentEnrollment))
@@ -242,6 +245,7 @@ export async function GET(request: NextRequest) {
           paymentStatus: getEnrollmentPaymentStatus(enrollment, "cheer"),
           subscriptionStatus: enrollment.subscription_status ?? null,
           currentPeriodEnd: enrollment.current_period_end ?? null,
+          subscriptionEndsAt: cheerEnds?.get(String(enrollment.enrollment_id)) ?? null,
         }
       })
       const enrollments = (enrollmentsByAthlete.get(athleteId) ?? []).map((enrollment) => {
@@ -259,6 +263,7 @@ export async function GET(request: NextRequest) {
           paymentStatus: getEnrollmentPaymentStatus(enrollment, "class", cheerEnrollments.some(isClassPaymentWaiverCheerEnrollment)),
           subscriptionStatus: enrollment.subscription_status ?? null,
           currentPeriodEnd: enrollment.current_period_end ?? null,
+          subscriptionEndsAt: classEnds?.get(String(enrollment.enrollment_id)) ?? null,
         }
       })
       const summary: ParentAthleteSummary = {

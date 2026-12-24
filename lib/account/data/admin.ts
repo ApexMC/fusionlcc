@@ -3,6 +3,7 @@ import "server-only"
 import { absenceKey, fetchSessionAbsenceReports, formatAbsenceNote, type AbsenceReport } from "@/lib/account/absences"
 import { scopeAllows, type CoachScope } from "@/lib/account/coach-assignments"
 import { getRecurringRevenueEstimate } from "@/lib/account/revenue"
+import { applyScheduledEnds, fetchScheduledEnds } from "@/lib/account/scheduled-end"
 import { applyWaitlist, fetchWaitlistedEnrollments } from "@/lib/account/waitlist"
 import { getAccountSession, requireAdminSession } from "@/lib/account/auth"
 import { buildCheerScheduleRosterCounts } from "@/lib/account/reporting"
@@ -130,21 +131,26 @@ export async function getAdminEnrollmentsData(): Promise<
     "allEnrollments" | "cheerEnrollments" | "enrollmentAthletes" | "classSchedules" | "cheerBilling"
   >
 > {
-  const [parents, athletes, classData, cheerData] = await Promise.all([
+  const [parents, athletes, classData, cheerData, classEnds, cheerEnds] = await Promise.all([
     fetchParents(),
     fetchAthletes(),
     fetchClassWorkspaceData(),
     fetchCheerWorkspaceData(),
+    fetchScheduledEnds("class"),
+    fetchScheduledEnds("cheer"),
   ])
 
   return {
-    allEnrollments: classData.enrollments,
-    cheerEnrollments: buildCheerEnrollments(
-      cheerData.cheerEnrollmentRows,
-      athletes,
-      new Map(parents.map((parent) => [String(parent.parent_id), parent])),
-      cheerData.cheerTeamNameById,
-      cheerData.cheerSchedules
+    allEnrollments: applyScheduledEnds(classData.enrollments, classEnds),
+    cheerEnrollments: applyScheduledEnds(
+      buildCheerEnrollments(
+        cheerData.cheerEnrollmentRows,
+        athletes,
+        new Map(parents.map((parent) => [String(parent.parent_id), parent])),
+        cheerData.cheerTeamNameById,
+        cheerData.cheerSchedules
+      ),
+      cheerEnds
     ),
     enrollmentAthletes: buildAdminEnrollmentAthleteOptions(athletes),
     classSchedules: classData.classSchedules,

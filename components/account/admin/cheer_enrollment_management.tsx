@@ -20,6 +20,7 @@ export function CheerEnrollmentManagement({
   enrollments,
   athletes,
   teams,
+  billedClassAthleteIds,
   today,
   query,
   onQueryChange,
@@ -27,6 +28,8 @@ export function CheerEnrollmentManagement({
   enrollments: CheerEnrollmentDisplayRecord[]
   athletes: AdminEnrollmentAthleteOption[]
   teams: CheerBillingRecord[]
+  /** Athletes with a class subscription, which an active cheer enrollment ends. */
+  billedClassAthleteIds: ReadonlySet<string>
   today: string
   query: string
   onQueryChange: (query: string) => void
@@ -37,6 +40,7 @@ export function CheerEnrollmentManagement({
     updatedTitle: "Cheer enrollment updated",
     // Cheer decisions only email families on approval.
     notifiesParentOnDenial: false,
+    endsClassBilling: (row) => billedClassAthleteIds.has(row.athleteId ?? ""),
   })
   const [reassigning, setReassigning] = React.useState<CheerEnrollmentDisplayRecord | null>(null)
   const [reassignOpen, setReassignOpen] = React.useState(false)
